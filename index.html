@@ -10,6 +10,36 @@
 <meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16191c" media="(prefers-color-scheme: dark)">
 <title>Family Budget</title>
+<script>
+/* The chosen color theme, applied before anything is drawn. Anything unknown or unreadable is Classic. */
+(function () {
+  var KEY = "family-budget:theme";
+  /* id, name, browser bar color */
+  var LIST = [["classic", "Classic", null], ["blush", "Blush", "#fbdbe5"], ["lavender", "Lavender", "#e4dcf8"],
+    ["sage", "Sage Garden", "#dbe7d0"], ["peach", "Peach", "#ffdfca"], ["ocean", "Ocean", "#d3eaf2"], ["midnight", "Midnight", "#2c2452"]];
+  var metas = document.querySelectorAll('meta[name="theme-color"]');
+  var first = Array.prototype.map.call(metas, function (m) { return m.getAttribute("content"); });
+  var current = "classic";
+  function apply(id) {
+    var theme = LIST.filter(function (t) { return t[0] === id; })[0] || LIST[0];
+    current = theme[0];
+    if (theme[2]) document.documentElement.setAttribute("data-theme", current);
+    else document.documentElement.removeAttribute("data-theme");
+    Array.prototype.forEach.call(metas, function (m, i) { m.setAttribute("content", theme[2] || first[i]); });
+  }
+  function load() {
+    var id = null;
+    try { id = localStorage.getItem(KEY); } catch (err) { /* Classic */ }
+    apply(id);
+  }
+  function choose(id) {
+    apply(id);
+    try { localStorage.setItem(KEY, current); } catch (err) { /* lasts until the app is closed */ }
+  }
+  globalThis.BudgetThemes = { KEY: KEY, LIST: LIST, load: load, choose: choose, current: function () { return current; } };
+  load();
+})();
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6f62'/%3E%3Crect x='12' y='16' width='40' height='36' rx='5' fill='white'/%3E%3Crect x='12' y='16' width='40' height='10' fill='%23f2c14e'/%3E%3Cpath d='M22 38l7 7 13-14' fill='none' stroke='%232f6f62' stroke-width='5'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -50,7 +80,7 @@ header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
 .day.today .num{font-weight:700;color:var(--accent)}
 .chip{display:block;border-radius:4px;font-size:.65rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:center;background:var(--bill-bg);color:var(--bill)}
 .chip.income{background:var(--inc-bg);color:var(--inc)}
-.chip.paid{opacity:.7}
+.chip.paid{opacity:.95}
 .chip .nm{display:none}
 .more{font-size:.65rem;color:var(--soft);text-align:center}
 @media (min-width:700px){.day{min-height:100px;padding:4px}.day.today{padding:2px}.chip{font-size:.8rem;text-align:left;padding:0 4px;text-overflow:ellipsis}.chip .nm{display:inline}.more{font-size:.8rem}}
@@ -66,7 +96,8 @@ h2{font-size:1.05rem;margin:18px 0 8px}
 .check{display:flex;flex-direction:column;align-items:center;justify-content:center;width:76px;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:.75rem;cursor:pointer;padding:4px 0}
 .check input{width:28px;height:28px;margin:0;accent-color:var(--accent)}
 .row.done .item .what{text-decoration:line-through;color:var(--soft)}
-.row.skipped{opacity:.55}
+.row.skipped .item{border:2px dashed var(--line)}
+.row.skipped .item .what,.row.skipped .item .amt{color:var(--soft)}
 .empty{background:var(--card);border:2px dashed var(--line);border-radius:14px;padding:18px;text-align:center}
 footer{margin-top:20px;text-align:center;color:var(--soft);font-size:.9rem}
 footer button{margin:0 4px 8px;color:var(--ink)}
@@ -97,12 +128,75 @@ dialog h2{margin:0 0 10px}
  dialog.kb .field,dialog.kb .repeat{margin:6px 0}
  dialog .actions{position:sticky;bottom:calc(-1 * var(--pad-b));margin-bottom:calc(-1 * var(--pad-b));padding:10px 0 var(--pad-b);background:var(--card)}
 }
+/* Header: Month/Year switch, title, colors button */
+header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;font-size:1.1rem}
+.views{display:flex;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+.views button{border:0;border-radius:0;padding:6px 10px;min-width:54px;background:transparent}
+.views button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:700}
+.views button:focus-visible{outline-offset:-4px;outline-color:var(--ink)}
+#colors{display:flex;align-items:center;justify-content:center;padding:0;width:44px}
+#motif{display:none;width:20px;height:20px;flex:none;fill:var(--accent)}
+#motif path{display:none}
+:root[data-theme] #motif{display:block}
+:root[data-theme=blush] #motif .m-blush,:root[data-theme=lavender] #motif .m-lavender,:root[data-theme=sage] #motif .m-sage,:root[data-theme=peach] #motif .m-peach,:root[data-theme=ocean] #motif .m-ocean,:root[data-theme=midnight] #motif .m-midnight{display:inline}
+/* Year view */
+.legend{display:flex;justify-content:center;gap:16px;margin:4px 0 8px;font-size:.85rem;color:var(--soft)}
+.legend span{display:flex;align-items:center;gap:5px}
+.mark{display:inline-block;position:relative;width:7px;height:7px;flex:none}
+.mark::before,.mark::after{content:"";position:absolute;border-radius:1px}
+.mark.income{color:var(--inc)}
+.mark.income::before{left:0;top:2.5px;width:7px;height:2px;background:currentColor}
+.mark.income::after{left:2.5px;top:0;width:2px;height:7px;background:currentColor}
+.mark.bill{color:var(--bill)}
+.mark.bill::before{left:0;top:1px;width:5px;height:5px;border:1px solid currentColor;background:currentColor}
+#year{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;touch-action:pan-y pinch-zoom}
+#year.zoomed{touch-action:auto}
+@media (min-width:600px){#year{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:860px){#year{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.month{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;min-width:0;padding:6px 4px}
+.month.now{border:2px solid var(--accent);padding:5px 3px}
+.month .mname{display:block;font-weight:700;text-align:center}
+.mini{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-content:start;flex:1}
+.mini>span{display:flex;flex-direction:column;align-items:center;min-width:0;min-height:24px;font-size:.68rem;line-height:1.3;border:2px solid transparent;border-radius:7px}
+.mini>.wd{min-height:0;color:var(--soft)}
+.mini>.now{border-color:var(--accent);color:var(--accent);font-weight:800}
+.marks{display:flex;justify-content:center;gap:1px;height:7px}
+.yline{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:4px;font-size:.75rem;line-height:1.35;padding:0 2px}
+.yline span{color:var(--soft)}
+.yline b{margin-left:auto;min-width:0;overflow-wrap:anywhere}
+.yline.neg span,.yline.neg b{color:var(--bad);font-weight:700}
+/* Color picker */
+.themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.themes button{display:flex;align-items:center;gap:8px;min-height:56px;padding:6px 8px;text-align:left}
+.themes button[aria-pressed=true]{border:3px solid var(--accent);padding:4px 6px;font-weight:700}
+.themes button[aria-pressed=true]::after{content:"\2713";margin-left:auto}
+.swatch{display:flex;align-items:center;justify-content:center;width:38px;height:38px;flex:none;border-radius:50%;border:1px solid var(--line);background:linear-gradient(135deg,var(--bg2,var(--bg)) 20%,var(--card) 100%);color:var(--accent)}
+.swatch svg{width:22px;height:22px;fill:currentColor}
+/* Themes. Classic is the plain :root above and follows the system light/dark setting. */
+.swatch[data-theme=classic]{--bg2:#f5f3ee;--card:#fff;--line:#dcd7cd;--accent:#2f6f62}
+:root[data-theme=blush],.swatch[data-theme=blush]{color-scheme:light;--bg:#fdf0f3;--bg2:#fbdbe5;--card:#fffafb;--ink:#3b2430;--soft:#704c5b;--line:#efc9d5;--accent:#a02c66;--on-accent:#fff;--bill:#784a08;--bill-bg:#faecd2;--inc:#155c3a;--inc-bg:#ddf1e4;--bad:#b3261e;--warn-bg:#fde9c2}
+:root[data-theme=lavender],.swatch[data-theme=lavender]{color-scheme:light;--bg:#f4f1fc;--bg2:#e4dcf8;--card:#fdfcff;--ink:#2b2540;--soft:#575073;--line:#d6cdee;--accent:#5f43a6;--on-accent:#fff;--bill:#784a08;--bill-bg:#f9ecd3;--inc:#155c3a;--inc-bg:#dcf0e4;--bad:#b3261e;--warn-bg:#fde9c2}
+:root[data-theme=sage],.swatch[data-theme=sage]{color-scheme:light;--bg:#f1f5ec;--bg2:#dbe7d0;--card:#fdfefb;--ink:#25301f;--soft:#4b5942;--line:#cbd8bd;--accent:#43632c;--on-accent:#fff;--bill:#784a08;--bill-bg:#f7ead0;--inc:#0f5c45;--inc-bg:#d8efe4;--bad:#ac231c;--warn-bg:#fbe8bb}
+:root[data-theme=peach],.swatch[data-theme=peach]{color-scheme:light;--bg:#fff2e9;--bg2:#ffdfca;--card:#fffbf8;--ink:#3d2a20;--soft:#6d4f40;--line:#f2cdb5;--accent:#99401b;--on-accent:#fff;--bill:#6b5000;--bill-bg:#f8edc4;--inc:#155c3a;--inc-bg:#ddf0e0;--bad:#a8141f;--warn-bg:#ffe6ad}
+:root[data-theme=ocean],.swatch[data-theme=ocean]{color-scheme:light;--bg:#edf6f9;--bg2:#d3eaf2;--card:#fbfeff;--ink:#17303a;--soft:#3f5b67;--line:#bfdbe5;--accent:#0b5c76;--on-accent:#fff;--bill:#784a08;--bill-bg:#f8ecd2;--inc:#155c3a;--inc-bg:#dbf0e2;--bad:#b3261e;--warn-bg:#fde9c2}
+:root[data-theme=midnight],.swatch[data-theme=midnight]{color-scheme:dark;--bg:#1a1730;--bg2:#2c2452;--card:#252142;--ink:#f1eefc;--soft:#bdb7da;--line:#4a4374;--accent:#c3adff;--on-accent:#1e1640;--bill:#ffd08a;--bill-bg:#43321c;--inc:#93e2b8;--inc-bg:#173d33;--bad:#ff9a96;--warn-bg:#4d3a14}
+:root[data-theme] body{min-height:100vh;background:var(--bg) linear-gradient(180deg,var(--bg2),var(--bg) 420px) no-repeat}
+:root[data-theme] button{border-radius:18px}
+:root[data-theme] .views button{border-radius:0}
+:root[data-theme] .totals div,:root[data-theme] .check,:root[data-theme] .banner,:root[data-theme] .empty{border-radius:18px}
+:root[data-theme] .day{border-radius:12px}
+:root[data-theme] .chip{border-radius:8px}
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1 id="title" aria-live="polite"></h1>
+    <div class="views" role="group" aria-label="View">
+      <button type="button" id="viewMonth" aria-pressed="true">Month</button>
+      <button type="button" id="viewYear" aria-pressed="false">Year</button>
+    </div>
+    <h1><svg id="motif" viewBox="0 0 24 24" aria-hidden="true"><path class="m-blush" d="M12 21C5 16 2 12.5 2 8.500A5 5 0 0 1 12 6.500A5 5 0 0 1 22 8.500C22 12.500 19 16 12 21Z"/><path class="m-lavender" d="M12 2a4 4 0 0 1 2.600 7a4 4 0 1 1 1 7.400a4 4 0 1 1-7.200 0a4 4 0 1 1 1-7.400A4 4 0 0 1 12 2ZM12 10a2.500 2.500 0 1 0 0 5a2.500 2.500 0 1 0 0-5Z"/><path class="m-sage" d="M21 3C9 3 4 9 4 15c0 1.500.3 2.700.8 3.700L3 21l1.500 1l2-2.500C8 20.500 9.500 21 11 21C18 21 21 13 21 3ZM7 18c2-5 5-8 10-11c-4 4-6.500 7-8.500 11.500Z"/><path class="m-peach" d="M12 7c2-2 9-1.500 9 5.500c0 5-4 9.500-6.500 9.500c-1 0-1.500-.6-2.500-.6s-1.500.6-2.500.6C7 22 3 17.500 3 12.500C3 5.500 10 5 12 7ZM12 6c0-3 2.500-5 6-4.500C17.500 4.500 15 6.500 12 6Z"/><path class="m-ocean" d="M2 9q2.500-4 5-2t5 2t5-2t5 0v3q-2.500-2-5 0t-5 2t-5-2t-5 2ZM2 16q2.500-4 5-2t5 2t5-2t5 0v3q-2.500-2-5 0t-5 2t-5-2t-5 2Z"/><path class="m-midnight" d="M13 3a9.500 9.500 0 1 0 8 13.500A8 8 0 0 1 13 3ZM18.500 2l1.200 3.300L23 6.500l-3.300 1.200L18.500 11l-1.200-3.300L14 6.500l3.300-1.200Z"/></svg><span id="title" aria-live="polite"></span></h1>
+    <button type="button" id="colors" aria-label="Colors"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 3a9 9 0 1 0 0 18c1.500 0 2-.9 2-1.800c0-1.200-1-1.400-1-2.500c0-.9.7-1.500 1.700-1.500H17c2.500 0 4-1.500 4-4C21 6.500 17 3 12 3Z"/><g fill="currentColor"><circle cx="7.500" cy="11.500" r="1.500"/><circle cx="10" cy="7.500" r="1.500"/><circle cx="15" cy="7.500" r="1.500"/></g></svg></button>
   </header>
   <div class="banner" id="installBanner" hidden>
     <p><b>Add this to your Home Screen first.</b> Tap Share, then "Add to Home Screen", and enter your budget only from the new icon. What you enter here in the browser does not show up there.</p>
@@ -122,6 +216,8 @@ dialog h2{margin:0 0 10px}
   </section>
   <p class="owed" id="owed"></p>
   <div class="grid" id="calendar"></div>
+  <div class="legend" id="legend" hidden><span><i class="mark income"></i>Income day</span><span><i class="mark bill"></i>Bill day</span></div>
+  <div id="year" hidden></div>
   <h2 id="listTitle">This month</h2>
   <div id="list"></div>
   <footer>
@@ -219,6 +315,21 @@ dialog h2{margin:0 0 10px}
     }
     t.left = t.income - t.bills;
     return t;
+  }
+
+  /* A whole year: each month's totals and which days hold income or bills. Skipped items are left out. */
+  function yearSummary(entries, year) {
+    const months = [], everything = [];
+    for (let m = 1; m <= 12; m++) {
+      const ym = ymOf(year, m), occs = occurrences(entries, ym), days = {};
+      for (const o of occs) {
+        if (o.skipped) continue;
+        (days[o.day] || (days[o.day] = { income: false, bill: false }))[o.type] = true;
+      }
+      months.push(Object.assign({ ym, days }, totals(occs)));
+      everything.push(...occs);
+    }
+    return { year, months, totals: totals(everything) };
   }
 
   /* Changes. Every function returns a new list and leaves its input alone.
@@ -394,7 +505,7 @@ dialog h2{margin:0 0 10px}
 
   globalThis.BudgetLogic = {
     daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate,
-    parseAmount, formatMoney, shortMoney, occurrences, totals,
+    parseAmount, formatMoney, shortMoney, occurrences, totals, yearSummary,
     addEntry, changedFields, editOneTime, editSeries, deleteEntry, restoreSkipped, setPaid,
     validateBackup, serialize, countItems,
   };
@@ -404,14 +515,14 @@ dialog h2{margin:0 0 10px}
 <script id="ui">
 (function () {
   "use strict";
-  const L = globalThis.BudgetLogic;
+  const L = globalThis.BudgetLogic, T = globalThis.BudgetThemes;
   const KEY = "family-budget:v1", BAD_KEY = "family-budget:v1:unreadable";
   const MONTHS = "January February March April May June July August September October November December".split(" ");
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet");
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   let entries = [], lastBackup = null, lastRaw = null, locked = null, rawKept = false;
-  let shown = L.localDate(new Date()).slice(0, 7);
+  let shown = L.localDate(new Date()).slice(0, 7), view = "month";
   let openedAt = 0, closedAt = 0, refreshSheet = null, backStack = [], lockOffer = null, toastTimer = 0;
 
   /* h("button", {class:"x", onclick:fn}, "text", child) - text is always added as text, never HTML */
@@ -492,8 +603,17 @@ dialog h2{margin:0 0 10px}
       toast(locked === null ? "Your budget can be read again, so nothing was erased." : "The saved data changed, so nothing was erased.");
     }
     const today = L.localDate(new Date()), { y, m } = L.splitYm(shown);
-    const all = L.occurrences(entries, shown), live = all.filter((o) => !o.skipped), t = L.totals(all);
-    $("title").textContent = monthName(shown);
+    const all = L.occurrences(entries, shown), live = all.filter((o) => !o.skipped);
+    const yearly = view === "year", summary = yearly ? L.yearSummary(entries, y) : null;
+    const t = yearly ? summary.totals : L.totals(all);
+    $("title").textContent = yearly ? String(y) : monthName(shown);
+    $("viewMonth").setAttribute("aria-pressed", String(!yearly));
+    $("viewYear").setAttribute("aria-pressed", String(yearly));
+    $("prev").setAttribute("aria-label", yearly ? "Previous year" : "Previous month");
+    $("next").setAttribute("aria-label", yearly ? "Next year" : "Next month");
+    for (const id of ["owed", "calendar", "listTitle", "list"]) $(id).hidden = yearly;
+    $("legend").hidden = $("year").hidden = !yearly;
+    $("year").replaceChildren(...(yearly ? summary.months.map((month) => monthCard(month, today)) : []));
     $("tIncome").textContent = L.formatMoney(t.income);
     $("tBills").textContent = L.formatMoney(t.bills);
     $("tLeft").textContent = L.formatMoney(t.left);
@@ -529,6 +649,67 @@ dialog h2{margin:0 0 10px}
     $("lastBackup").textContent = "Last backup: " + (lastBackup ? longDate(lastBackup) : "never");
     if (refreshSheet) refreshSheet();
     if (focused) { const el = (sheet.open ? sheet : $("list")).querySelector('[data-key="' + focused + '"]'); if (el) el.focus(); }
+  }
+
+  function monthCard(month, today) {
+    const { y, m } = L.splitYm(month.ym), now = today.startsWith(month.ym);
+    const cells = "SMTWTFS".split("").map((d) => h("span", { class: "wd" }, d));
+    for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(h("span"));
+    for (let d = 1; d <= L.daysInMonth(y, m); d++) {
+      const has = month.days[d];
+      cells.push(h("span", { class: now && +today.slice(8) === d ? "now" : "" }, String(d),
+        h("span", { class: "marks" }, has && has.income && h("i", { class: "mark income" }), has && has.bill && h("i", { class: "mark bill" }))));
+    }
+    const short = month.left < 0;
+    const line = (label, cents, cls) => h("span", { class: "yline" + (cls || "") }, h("span", null, label), h("b", null, L.formatMoney(cents)));
+    const card = h("button", {
+      type: "button", class: "month" + (now ? " now" : ""), onclick: () => openMonth(month.ym),
+      "aria-label": monthName(month.ym) + ", income " + L.formatMoney(month.income) + ", bills " + L.formatMoney(month.bills) +
+        ", " + (short ? "short " : "left ") + L.formatMoney(month.left),
+    },
+      h("span", { class: "mname" }, MONTHS[m - 1]),
+      h("span", { class: "mini" }, ...cells),
+      h("span", null, line("Income", month.income), line("Bills", month.bills), line(short ? "Short" : "Left", month.left, short ? " neg" : "")));
+    card.dataset.ym = month.ym;
+    return card;
+  }
+  function setView(next) {
+    view = next;
+    render();
+    window.scrollTo(0, 0);
+  }
+  function openMonth(ym) {
+    shown = ym;
+    closedAt = Date.now(); /* a fast second tap must not open a day */
+    setView("month");
+  }
+
+  /* Color picker */
+  function openColors() {
+    const motif = (id) => {
+      const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+      const path = document.querySelector("#motif .m-" + (id === "classic" ? "blush" : id));
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const p = path.cloneNode();
+      p.removeAttribute("class");
+      if (id === "classic") p.setAttribute("d", "M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 10v8h12v-8Z");
+      svg.append(p);
+      return svg;
+    };
+    const choices = T.LIST.map(([id, name]) => {
+      const swatch = h("span", { class: "swatch" }, motif(id));
+      swatch.setAttribute("data-theme", id);
+      const b = button("", () => {
+        T.choose(id);
+        choices.forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
+      });
+      b.append(swatch, h("span", null, name));
+      b.setAttribute("aria-pressed", String(T.current() === id));
+      return b;
+    });
+    show(h("div", null, h("h2", null, "Colors"), h("div", { class: "themes" }, ...choices),
+      h("div", { class: "actions" }, button("Done", closeSheet, "primary"))));
   }
 
   function row(o) {
@@ -609,7 +790,8 @@ dialog h2{margin:0 0 10px}
   function openForm(occ, date) {
     if (locked !== null) { closeSheet(); toast("Fix the saved data first (see the warning at the top)."); return; }
     const today = L.localDate(new Date());
-    const start = occ ? occ.date : date || (today.startsWith(shown) ? today : shown + "-01");
+    const here = view === "year" ? shown.slice(0, 4) : shown;
+    const start = occ ? occ.date : date || (today.startsWith(here) ? today : view === "year" ? here + "-01-01" : shown + "-01");
     const series = !!(occ && occ.repeat);
     const radio = (value, label) => h("label", null,
       h("input", { type: "radio", name: "type", value, checked: (occ ? occ.type : "bill") === value }), h("span", null, label));
@@ -753,8 +935,12 @@ dialog h2{margin:0 0 10px}
   function go(ym) {
     if (ym >= "1900-01" && ym <= "2200-12") { shown = ym; render(); }
   }
-  $("prev").onclick = () => go(L.addMonths(shown, -1));
-  $("next").onclick = () => go(L.addMonths(shown, 1));
+  const step = (n) => go(L.addMonths(shown, view === "year" ? 12 * n : n));
+  $("prev").onclick = () => step(-1);
+  $("next").onclick = () => step(1);
+  $("viewMonth").onclick = () => setView("month");
+  $("viewYear").onclick = () => setView("year");
+  $("colors").onclick = openColors;
   $("today").onclick = () => go(L.localDate(new Date()).slice(0, 7));
   $("add").onclick = () => openForm(null);
   $("backup").onclick = saveBackup;
@@ -790,24 +976,31 @@ dialog h2{margin:0 0 10px}
   }, true);
   sheet.addEventListener("cancel", (ev) => { ev.preventDefault(); cancel(); });
   sheet.addEventListener("close", () => { if (!sheet.open) { refreshSheet = lockOffer = null; backStack = []; } });
-  window.addEventListener("storage", (ev) => { if (ev.key === KEY || ev.key === null) { sync(); render(); } });
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === T.KEY || ev.key === null) T.load();
+    if (ev.key === KEY || ev.key === null) { sync(); render(); }
+  });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); render(); } });
 
-  /* Swipe the calendar sideways to change month; up and down still scrolls. */
+  /* Swipe the calendar sideways to change month (or year); up and down still scrolls. */
   let swipe = null;
   const zoomed = () => !!window.visualViewport && window.visualViewport.scale > 1.01;
-  $("calendar").addEventListener("touchstart", (ev) => {
+  const swipeStart = (ev) => {
     swipe = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
-  }, { passive: true });
-  $("calendar").addEventListener("touchcancel", () => { swipe = null; });
-  $("calendar").addEventListener("touchend", (ev) => {
+  };
+  const swipeEnd = (ev) => {
     if (!swipe || ev.touches.length || zoomed()) return;
     const dx = ev.changedTouches[0].clientX - swipe.x, dy = ev.changedTouches[0].clientY - swipe.y;
     swipe = null;
     if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
     if (ev.cancelable) ev.preventDefault();
-    go(L.addMonths(shown, dx < 0 ? 1 : -1));
-  });
+    step(dx < 0 ? 1 : -1);
+  };
+  for (const id of ["calendar", "year"]) {
+    $(id).addEventListener("touchstart", swipeStart, { passive: true });
+    $(id).addEventListener("touchcancel", () => { swipe = null; });
+    $(id).addEventListener("touchend", swipeEnd);
+  }
 
   /* The iPhone keyboard covers the page without resizing it: follow the visible area. */
   const vv = window.visualViewport;
@@ -823,7 +1016,7 @@ dialog h2{margin:0 0 10px}
   if (vv) {
     vv.addEventListener("resize", fitSheet);
     vv.addEventListener("scroll", fitSheet);
-    vv.addEventListener("resize", () => $("calendar").classList.toggle("zoomed", zoomed()));
+    vv.addEventListener("resize", () => ["calendar", "year"].forEach((id) => $(id).classList.toggle("zoomed", zoomed())));
     fitSheet();
   }
 

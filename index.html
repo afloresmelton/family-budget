@@ -83,7 +83,18 @@ header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
 .chip.paid{opacity:.95}
 .chip .nm{display:none}
 .more{font-size:.65rem;color:var(--soft);text-align:center}
-@media (min-width:700px){.day{min-height:100px;padding:4px}.day.today{padding:2px}.chip{font-size:.8rem;text-align:left;padding:0 4px;text-overflow:ellipsis}.chip .nm{display:inline}.more{font-size:.8rem}}
+.bal{margin-top:auto;font-size:.65rem;line-height:1.4;text-align:center;white-space:nowrap;overflow:hidden;color:var(--soft)}
+.bal.neg{color:var(--bad);font-weight:700}
+@media (min-width:700px){.day{min-height:100px;padding:4px}.day.today{padding:2px}.chip{font-size:.8rem;text-align:left;padding:0 4px;text-overflow:ellipsis}.chip .nm{display:inline}.more,.bal{font-size:.8rem}}
+.cash{margin:0 0 10px;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.cash h2{margin:0}
+.cash p{margin:4px 0}
+.cash .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px}
+.cash small{display:block;color:var(--soft)}
+.cash .totals{grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0}
+.cash .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.cash .btns button{flex:1 1 auto}
+.neg-text{color:var(--bad);font-weight:600}
 h2{font-size:1.05rem;margin:18px 0 8px}
 .list{list-style:none;margin:0;padding:0}
 .row{display:flex;align-items:stretch;gap:6px;margin-bottom:6px}
@@ -121,6 +132,13 @@ dialog h2{margin:0 0 10px}
 .error{flex-basis:100%;color:var(--bad);font-weight:600;margin:0}
 .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
 .stack{display:flex;flex-direction:column;gap:8px}
+.signed{display:flex;align-items:flex-end;gap:6px}
+.signed .field{flex:1;min-width:0;margin-bottom:0}
+.signed button{flex:none;min-height:48px;border-radius:10px}
+.balance{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.balance span{flex:1;min-width:0}
+.balance small{display:block;color:var(--soft)}
+dialog h2:focus{outline:none}
 .field input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;text-align:left}
 .field input[type=date]::-webkit-date-and-time-value{text-align:left}
 /* Phone: the sheet sits on the bottom of the visible screen, so it stays above the keyboard. */
@@ -186,7 +204,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
 :root[data-theme] body{min-height:100vh;background:var(--bg) linear-gradient(180deg,var(--bg2),var(--bg) 420px) no-repeat}
 :root[data-theme] button{border-radius:18px}
 :root[data-theme] .views button{border-radius:0}
-:root[data-theme] .totals div,:root[data-theme] .check,:root[data-theme] .banner,:root[data-theme] .empty{border-radius:18px}
+:root[data-theme] .totals div,:root[data-theme] .check,:root[data-theme] .banner,:root[data-theme] .empty,:root[data-theme] .cash{border-radius:18px}
 :root[data-theme] .day{border-radius:12px}
 :root[data-theme] .chip{border-radius:8px}
 </style>
@@ -218,6 +236,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     <div id="leftBox"><span id="leftLabel">Left</span><b id="tLeft"></b></div>
   </section>
   <p class="owed" id="owed"></p>
+  <section class="cash" id="cash" aria-label="Cash flow" hidden></section>
   <div class="grid" id="calendar"></div>
   <div class="legend" id="legend" hidden><span><i class="mark income"></i>Income day</span><span><i class="mark bill"></i>Bill day</span></div>
   <div id="year" hidden></div>
@@ -287,12 +306,24 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   }
 
   /* Money */
-  function parseAmount(text) {
+  function readCents(text) {
     const s = String(text).trim().replace(/^\$\s*/, "");
     const m = /^(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(s);
     if (!m || !/\d/.test(s)) return null;
     const cents = Number(m[1].replace(/,/g, "") || 0) * 100 + Number((m[2] || "").padEnd(2, "0"));
-    return cents > 0 && cents <= MAX_CENTS ? cents : null;
+    return cents <= MAX_CENTS ? cents : null;
+  }
+  /* The amount of an item: above zero. */
+  function parseAmount(text) {
+    const cents = readCents(text);
+    return cents > 0 ? cents : null;
+  }
+  /* What an account holds: zero is fine, and a minus sign if belowZero is allowed. */
+  function parseBalance(text, belowZero) {
+    const s = String(text).trim().replace(/[\u2212\u2013]/g, "-"), minus = /^\$?\s*-/.test(s);
+    const cents = readCents(minus ? s.replace(/-\s*/, "") : s);
+    if (!minus || !cents) return cents;
+    return belowZero ? -cents : null;
   }
   function formatMoney(cents) {
     const a = Math.abs(cents);
@@ -304,6 +335,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     if (d >= 999.5) return "$" + trim(d / 1000) + "k";
     return "$" + Math.max(1, Math.round(d));
   }
+  const shortBalance = (cents) => (cents === 0 ? "$0" : (cents < 0 ? "-" : "") + shortMoney(Math.abs(cents)));
 
   /* A repeating item without "freq" is monthly: its skip/over/paid keys and its end are months.
      With freq "week" or "2weeks" it falls on start + 7n or 14n days; its keys are those dates, its end is the
@@ -385,6 +417,97 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     }
     return { year, months, totals: totals(everything) };
   }
+
+  /* Cash flow: what checking and savings should hold at the end of each day.
+     cash = { buffer, daily, balances: [{ date, checking, savings }] }, cents, balances sorted by date. A balance is what
+     was typed for the END of its date; the first one is where the forecast starts. Paid marks do not matter here. */
+  const CASH_MONTHS = 120;
+  const cashLastYm = (cash) => addMonths(cash.balances[0].date.slice(0, 7), CASH_MONTHS);
+  /* What each day of month ym adds to checking. */
+  function dailyNets(entries, daily, ym) {
+    const { y, m } = splitYm(ym), nets = new Array(daysInMonth(y, m)).fill(-daily);
+    for (const o of occurrences(entries, ym)) if (!o.skipped) nets[o.day - 1] += o.type === "income" ? o.cents : -o.cents;
+    return nets;
+  }
+  /* What checking must hold when a month starts so that it never goes below zero during it. */
+  function startNeed(nets) {
+    let sum = 0, low = 0;
+    for (const n of nets) { sum += n; low = Math.min(low, sum); }
+    return 0 - low;
+  }
+  /* { "YYYY-MM-DD": { checking, savings } } from the first balance to the end of month lastYm, at most 10 years.
+     The last day of a month also has move (to savings, or from savings if negative) and short (what is still
+     missing in checking for the next month); its checking and savings are after that move. */
+  function cashForecast(entries, cash, lastYm) {
+    const first = cash.balances[0].date, typed = new Map(cash.balances.map((b) => [b.date, b])), days = {};
+    const stop = lastYm < cashLastYm(cash) ? lastYm : cashLastYm(cash);
+    let checking = 0, savings = 0, nets = dailyNets(entries, cash.daily, first.slice(0, 7));
+    for (let ym = first.slice(0, 7); ym <= stop; ym = addMonths(ym, 1)) {
+      const next = dailyNets(entries, cash.daily, addMonths(ym, 1));
+      for (let d = 1; d <= nets.length; d++) {
+        const date = ym + "-" + pad(d), known = typed.get(date);
+        if (date < first) continue;
+        if (known) ({ checking, savings } = known);
+        else checking += nets[d - 1];
+        if (d < nets.length) { days[date] = { checking, savings }; continue; }
+        const keep = startNeed(next) + cash.buffer, move = Math.max(checking - keep, 0 - savings);
+        checking -= move;
+        savings += move;
+        days[date] = { checking, savings, move, short: keep - checking };
+      }
+      nets = next;
+    }
+    return days;
+  }
+  /* One month of a forecast: its lowest checking, the first day that has it, and its last day. null = no balance. */
+  function cashMonth(days, ym) {
+    const endDate = dateInMonth(ym, 31), end = days[endDate];
+    if (!end) return null;
+    let lowDate = endDate;
+    for (let d = +endDate.slice(8) - 1; d >= 1; d--) {
+      const date = ym + "-" + pad(d);
+      if (days[date] && days[date].checking <= days[lowDate].checking) lowDate = date;
+    }
+    return { low: days[lowDate].checking, lowDate, endDate, end };
+  }
+  /* The month-end moves that a day's expected amounts count as made: the ones since the last balance typed on or before it. */
+  function movesBehind(cash, days, date) {
+    const typed = cash.balances.filter((b) => b.date <= date), out = [];
+    if (!typed.length) return out;
+    for (let ym = typed[typed.length - 1].date.slice(0, 7), end; (end = dateInMonth(ym, 31)) <= date && days[end]; ym = addMonths(ym, 1))
+      if (days[end].move !== 0) out.push({ date: end, move: days[end].move });
+    return out;
+  }
+  const isCents = (v, min) => Number.isInteger(v) && v >= min && v <= MAX_CENTS;
+  function cleanCash(x) {
+    if (!isObj(x) || !isCents(x.buffer, 0) || !isCents(x.daily, 0) || !Array.isArray(x.balances) || !x.balances.length) return null;
+    const balances = [];
+    for (const b of x.balances) {
+      if (!isObj(b) || !parseDate(b.date) || !isCents(b.checking, -MAX_CENTS) || !isCents(b.savings, 0)) return null;
+      if (balances.length && b.date <= balances[balances.length - 1].date) return null;
+      balances.push({ date: b.date, checking: b.checking, savings: b.savings });
+    }
+    return { buffer: x.buffer, daily: x.daily, balances };
+  }
+  /* Cash changes: each returns a new cash, or throws like the item changes below. */
+  function makeCash(buffer, daily, balances) {
+    const cash = cleanCash({ buffer, daily, balances });
+    if (!cash) throw new Error("bad cash");
+    return cash;
+  }
+  const needCash = (cash) => { if (!cash) throw new Error("missing"); return cash; };
+  function setBalance(cash, balance) {
+    const { buffer, daily, balances } = needCash(cash);
+    if (!parseDate(balance.date) || balance.date < balances[0].date) throw new Error("bad date");
+    return makeCash(buffer, daily, balances.filter((b) => b.date !== balance.date).concat(balance).sort((a, b) => (a.date < b.date ? -1 : 1)));
+  }
+  /* Removing the first one makes the next one the starting point; removing the only one turns cash flow off (null). */
+  function removeBalance(cash, date) {
+    const { buffer, daily, balances } = needCash(cash), left = balances.filter((b) => b.date !== date);
+    if (left.length === balances.length) throw new Error("missing");
+    return left.length ? makeCash(buffer, daily, left) : null;
+  }
+  const setCashNumbers = (cash, buffer, daily) => makeCash(buffer, daily, needCash(cash).balances);
 
   /* Changes. Every function returns a new list and leaves its input alone.
      Each throws Error("missing") if the target item is no longer there. */
@@ -673,7 +796,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       skip: x.repeat ? skip : {}, over: x.repeat ? over : {}, paid,
     };
   }
-  /* Parses stored text or a backup file: {ok:true, entries, lastBackup} or {ok:false, error}. */
+  /* Parses stored text or a backup file: {ok:true, entries, lastBackup, and cash if it is set up} or {ok:false, error}. */
   function validateBackup(text) {
     const fail = (error) => ({ ok: false, error });
     let data;
@@ -688,17 +811,23 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       entries.push(e);
     }
     if (!partsFit(entries)) return fail("The repeating items in this file do not fit together.");
-    return { ok: true, entries, lastBackup: parseDate(data.lastBackup) ? data.lastBackup : null };
+    const result = { ok: true, entries, lastBackup: parseDate(data.lastBackup) ? data.lastBackup : null };
+    if (has(data, "cash")) {
+      result.cash = cleanCash(data.cash);
+      if (!result.cash) return fail("The cash flow balances in this file are damaged.");
+    }
+    return result;
   }
-  const serialize = (entries, lastBackup) =>
-    JSON.stringify({ app: "family-budget", version: 1, lastBackup: lastBackup || null, entries });
+  const serialize = (entries, lastBackup, cash) =>
+    JSON.stringify(Object.assign({ app: "family-budget", version: 1, lastBackup: lastBackup || null, entries }, cash ? { cash } : null));
 
   /* A series split by "This month and after" is still one item to the user. */
   const countItems = (entries) => new Set(entries.map((e) => e.groupId)).size;
 
   globalThis.BudgetLogic = {
     daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate, addDays, daysBetween, weekday, repeatText, keyOf, cutCrossers,
-    parseAmount, formatMoney, shortMoney, occurrences, totals, yearSummary,
+    parseAmount, parseBalance, formatMoney, shortMoney, shortBalance, occurrences, totals, yearSummary,
+    cashForecast, cashMonth, movesBehind, cashLastYm, makeCash, setBalance, removeBalance, setCashNumbers,
     addEntry, changedFields, editOneTime, editSeries, deleteEntry, restoreSkipped, setPaid,
     validateBackup, serialize, countItems,
   };
@@ -714,7 +843,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet");
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  let entries = [], lastBackup = null, lastRaw = null, locked = null, rawKept = false;
+  let entries = [], cash = null, lastBackup = null, lastRaw = null, locked = null, rawKept = false;
   let shown = L.localDate(new Date()).slice(0, 7), view = "month";
   let openedAt = 0, closedAt = 0, refreshSheet = null, backStack = [], lockOffer = null, toastTimer = 0;
 
@@ -764,10 +893,10 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     const r = readRaw();
     if (!r.ok) return;
     lastRaw = r.raw;
-    locked = null;
+    locked = cash = null;
     if (r.raw === null) { entries = []; lastBackup = null; return; }
     const result = L.validateBackup(r.raw);
-    if (result.ok) { entries = result.entries; lastBackup = result.lastBackup; }
+    if (result.ok) { entries = result.entries; lastBackup = result.lastBackup; cash = result.cash || null; }
     else { entries = []; lastBackup = null; locked = r.raw; rawKept = keepUnreadable(r.raw); }
   }
   /* Reload if another tab wrote since we last read, so a stale copy is never saved. */
@@ -777,15 +906,17 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   }
   function persist() {
     if (locked !== null) return false;
-    const raw = L.serialize(entries, lastBackup);
+    const raw = L.serialize(entries, lastBackup, cash);
     try { localStorage.setItem(KEY, raw); lastRaw = raw; saveFailed(false); return true; }
     catch (err) { saveFailed(true); return false; }
   }
-  function mutate(change) {
+  const mutate = (change) => update(() => { entries = change(entries); });
+  const mutateCash = (change) => update(() => { cash = change(cash); });
+  function update(change) {
     sync();
     let ok = false;
     if (locked === null) {
-      try { entries = change(entries); ok = true; persist(); }
+      try { change(); ok = true; persist(); }
       catch (err) { toast(err.message === "bad date" ? "That date does not work here. Nothing was changed." : "That item was changed somewhere else. Please try again."); }
     }
     render();
@@ -808,8 +939,10 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     $("prev").setAttribute("aria-label", yearly ? "Previous year" : "Previous month");
     $("next").setAttribute("aria-label", yearly ? "Next year" : "Next month");
     for (const id of ["owed", "calendar", "listTitle", "list"]) $(id).hidden = yearly;
+    $("cash").hidden = yearly || locked !== null;
+    const days = forecast(yearly ? y + "-12" : shown);
     $("legend").hidden = $("year").hidden = !yearly;
-    $("year").replaceChildren(...(yearly ? summary.months.map((month) => monthCard(month, today)) : []));
+    $("year").replaceChildren(...(yearly ? summary.months.map((month) => monthCard(month, today, L.cashMonth(days, month.ym))) : []));
     $("tIncome").textContent = L.formatMoney(t.income);
     $("tBills").textContent = L.formatMoney(t.bills);
     $("tLeft").textContent = L.formatMoney(t.left);
@@ -821,19 +954,22 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(h("div"));
     for (let d = 1; d <= L.daysInMonth(y, m); d++) {
       const date = L.dateInMonth(shown, d), items = live.filter((o) => o.day === d);
-      const max = items.length > 3 ? 2 : 3;
+      const max = items.length > 3 ? 2 : 3, cashDay = days[date];
       cells.push(h("button", {
         type: "button", class: "day" + (date === today ? " today" : ""), onclick: () => openDay(date),
-        "aria-label": longDate(date) + (date === today ? ", today" : "") + ", " + items.length + " items",
+        "aria-label": longDate(date) + (date === today ? ", today" : "") + ", " + items.length + " items" +
+          (cashDay ? ", expected checking " + L.formatMoney(cashDay.checking) : ""),
       },
         h("span", { class: "num" }, String(d)),
         ...items.slice(0, max).map((o) => h("span", { class: "chip " + o.type + (o.paid ? " paid" : "") },
           (o.paid ? "\u2713" : o.type === "income" ? "+" : ""), L.shortMoney(o.cents), h("span", { class: "nm" }, " " + o.name))),
-        items.length > max && h("span", { class: "more" }, "+" + (items.length - max))));
+        items.length > max && h("span", { class: "more" }, "+" + (items.length - max)),
+        cashDay && h("span", { class: "bal" + (cashDay.checking < 0 ? " neg" : "") }, L.shortBalance(cashDay.checking))));
     }
     $("calendar").replaceChildren(...cells);
 
     const focused = document.activeElement && document.activeElement.dataset.key;
+    $("cash").replaceChildren(...(locked !== null ? [] : cash ? cashCard(days, today) : cashOffer()));
     $("listTitle").textContent = monthName(shown) + " items";
     $("list").replaceChildren(all.length
       ? h("ul", { class: "list" }, ...all.map(row))
@@ -844,10 +980,10 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     $("backup").disabled = locked !== null;
     $("lastBackup").textContent = "Last backup: " + (lastBackup ? longDate(lastBackup) : "never");
     if (refreshSheet) refreshSheet();
-    if (focused) { const el = (sheet.open ? sheet : $("list")).querySelector('[data-key="' + focused + '"]'); if (el) el.focus(); }
+    if (focused) { const el = (sheet.open ? sheet : document.querySelector("main")).querySelector('[data-key="' + focused + '"]'); if (el) el.focus(); }
   }
 
-  function monthCard(month, today) {
+  function monthCard(month, today, money) {
     const { y, m } = L.splitYm(month.ym), now = today.startsWith(month.ym);
     const cells = "SMTWTFS".split("").map((d) => h("span", { class: "wd" }, d));
     for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(h("span"));
@@ -861,11 +997,13 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     const card = h("button", {
       type: "button", class: "month" + (now ? " now" : ""), onclick: () => openMonth(month.ym),
       "aria-label": monthName(month.ym) + ", income " + L.formatMoney(month.income) + ", bills " + L.formatMoney(month.bills) +
-        ", " + (short ? "short " : "left ") + L.formatMoney(month.left),
+        ", " + (short ? "short " : "left ") + L.formatMoney(month.left) +
+        (money ? ", lowest checking " + L.formatMoney(money.low) + ", savings at month end " + L.formatMoney(money.end.savings) : ""),
     },
       h("span", { class: "mname" }, MONTHS[m - 1]),
       h("span", { class: "mini" }, ...cells),
-      h("span", null, line("Income", month.income), line("Bills", month.bills), line(short ? "Short" : "Left", month.left, short ? " neg" : "")));
+      h("span", null, line("Income", month.income), line("Bills", month.bills), line(short ? "Short" : "Left", month.left, short ? " neg" : ""),
+        money && line("Lowest checking", money.low, money.low < 0 ? " neg" : ""), money && line("Savings at end", money.end.savings)));
     card.dataset.ym = month.ym;
     return card;
   }
@@ -946,12 +1084,16 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     sheet.replaceChildren();
   }
   function cancel() {
-    if (backStack.length) { sheet.replaceChildren(backStack.pop()); openedAt = Date.now(); }
-    else closeSheet();
+    if (!backStack.length) return closeSheet();
+    const back = backStack.pop();
+    sheet.replaceChildren(back.node);
+    openedAt = Date.now();
+    refreshSheet = back.refresh;
+    if (refreshSheet) refreshSheet();
   }
   /* In-page question. choices: [label, action, class]. Cancel returns to what was showing. */
   function ask(title, message, choices) {
-    const stack = sheet.open ? backStack.concat(sheet.firstChild) : [];
+    const stack = sheet.open ? backStack.concat({ node: sheet.firstChild, refresh: refreshSheet }) : [];
     show(h("div", null, h("h2", null, title), message && h("p", null, message),
       h("div", { class: "stack" },
         ...choices.map(([label, action, cls]) => button(label, action, cls)),
@@ -962,7 +1104,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   function openDay(date) {
     const build = () => {
       const items = L.occurrences(entries, date.slice(0, 7)).filter((o) => o.day === +date.slice(8));
-      return h("div", null, h("h2", null, longDate(date)),
+      return h("div", null, h("h2", null, longDate(date)), ...cashDayLines(date),
         items.length ? h("ul", { class: "list" }, ...items.map(row)) : h("p", null, "Nothing on this day yet."),
         h("div", { class: "actions" }, button("Cancel", closeSheet), button("+ Add", () => openForm(null, date), "primary")));
     };
@@ -1127,6 +1269,226 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     if (!occ) name.focus();
   }
 
+  /* Cash flow. Everything shown is a forecast from the typed balances and the items; the app moves no money. */
+  let known = null;
+  /* Each day's expected balances, up to month ym or further. Worked out again only after a change. */
+  function forecast(ym) {
+    if (!cash) return {};
+    if (!known || known.entries !== entries || known.cash !== cash || known.ym < ym)
+      known = { entries, cash, ym, days: L.cashForecast(entries, cash, ym) };
+    return known.days;
+  }
+  const nextMonth = (date) => MONTHS[+date.slice(5, 7) % 12];
+  /* Missing more than the buffer means the bills are not covered; up to the buffer, only the buffer gets used. */
+  const tooShort = (day) => day.short > cash.buffer;
+  function moveText(date, day) {
+    return (day.move === 0 ? "Nothing to move" : "Move " + L.formatMoney(Math.abs(day.move)) + (day.move > 0 ? " to savings" : " from savings")) +
+      (day.short > 0 ? ", still short " + L.formatMoney(day.short) + (tooShort(day) ? "" : " of your buffer") + " for " + nextMonth(date) : "") + ".";
+  }
+  function assumedText(date) {
+    const moves = L.movesBehind(cash, forecast(date.slice(0, 7)), date), last = moves[moves.length - 1];
+    if (!last) return "";
+    return (moves.length === 1 ? "Assumes you moved " : "Assumes you made each month-end move, the last one ") +
+      L.formatMoney(Math.abs(last.move)) + (last.move > 0 ? " to" : " from") + " savings on " + shortDate(last.date) + ".";
+  }
+  const keyed = (el, key) => { el.dataset.key = key; return el; };
+  const cashOffer = () => [h("h2", null, "Cash flow"),
+    h("p", null, "See what checking should hold each day, and what can go to savings at the end of the month."),
+    h("div", { class: "btns" }, keyed(button("Set up cash flow", openCashSetup), "cash"))];
+
+  function cashCard(days, today) {
+    const first = cash.balances[0].date, lastYm = L.cashLastYm(cash), out = [];
+    const date = today < first ? first : today, now = forecast(date.slice(0, 7))[date], assumed = now && assumedText(date);
+    const box = (label, cents) => h("div", { class: cents < 0 ? "neg" : "" }, h("span", null, label), h("b", null, L.formatMoney(cents)));
+    out.push(h("div", { class: "head" }, h("h2", null, "Cash flow"),
+      now && h("small", null, (date === today ? "Expected today, " : "Expected on the starting date, ") + longDate(date))));
+    if (now) out.push(h("div", { class: "totals" }, box("Checking", now.checking), box("Savings", now.savings)),
+      assumed && h("small", null, assumed));
+    else out.push(h("p", null, "Cash flow is worked out for 10 years after its starting date. Update the balance, then remove the oldest ones under \"Buffer & spending\"."));
+    const month = L.cashMonth(days, shown);
+    if (month) out.push(
+      h("p", null, "Lowest checking: ",
+        h("b", { class: month.low < 0 ? "neg-text" : "" }, L.formatMoney(month.low)), " on " + shortDate(month.lowDate)),
+      h("p", null, "Month end, " + shortDate(month.endDate) + ": ",
+        h("b", { class: tooShort(month.end) ? "neg-text" : "" }, moveText(month.endDate, month.end))),
+      h("small", null, "Estimates only. You make any move at your bank."));
+    else if (now || shown <= lastYm) out.push(h("p", null, shown < first.slice(0, 7)
+      ? "No balance for " + monthName(shown) + ". Cash flow starts on " + longDate(first) + "."
+      : "No balance for " + monthName(shown) + ". Cash flow is worked out up to " + monthName(lastYm) + "."));
+    out.push(h("div", { class: "btns" }, keyed(button("Update balance", openBalance), "cash"), keyed(button("Buffer & spending", openCashNumbers), "cash-numbers")));
+    return out.filter(Boolean);
+  }
+  function cashDayLines(date) {
+    const day = forecast(date.slice(0, 7))[date];
+    if (!day) return [];
+    const typed = cash.balances.find((b) => b.date === date), monthEnd = day.move !== undefined;
+    return [
+      h("p", null, "Checking at the end of this day: ", h("b", { class: day.checking < 0 ? "neg-text" : "" }, L.formatMoney(day.checking))),
+      monthEnd && h("p", null, "Month end: ", h("b", { class: tooShort(day) ? "neg-text" : "" }, moveText(date, day)),
+        day.move !== 0 && " The checking amount above is after this move.", " Savings then: " + L.formatMoney(day.savings) + "."),
+      typed && h("p", { class: "hint" }, "You entered checking " + L.formatMoney(typed.checking) + " and savings " + L.formatMoney(typed.savings) + " for this day."),
+    ];
+  }
+
+  /* A money box. read(fail) gives the cents, or null after showing what is wrong. */
+  function moneyField(label, name, options) {
+    const { cents = null, required = false, belowZero = false } = options || {};
+    const plain = (c) => (c === null ? "" : L.formatMoney(c).replace("$", ""));
+    const input = h("input", { name, inputMode: "decimal", autocomplete: "off", value: plain(cents) });
+    const field = h("label", { class: "field" }, label, input);
+    /* The iPhone number pad has no minus key. */
+    const sign = belowZero && button("+/\u2212", () => {
+      const s = input.value.trim();
+      input.value = /^[-\u2212\u2013]/.test(s) ? s.slice(1).trim() : "-" + s;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    });
+    if (sign) sign.setAttribute("aria-label", "Switch checking above or below zero");
+    return {
+      input,
+      node: sign ? h("div", { class: "signed" }, field, sign) : field,
+      fill: (c) => { input.value = plain(c); },
+      read(fail) {
+        const text = input.value.trim();
+        if (!text && !required) return 0;
+        const value = text ? L.parseBalance(text, belowZero) : null;
+        if (value === null) fail(!text ? "Please enter what checking holds. 0 is fine."
+          : !belowZero && L.parseBalance(text, true) < 0 ? "This cannot be below zero." : "Please enter an amount like 0, 45 or 1,234.56.", input);
+        return value;
+      },
+    };
+  }
+  /* read(fail) gives the change to make to cash, or null after calling fail. */
+  function cashForm(title, read, ...kids) {
+    const error = h("p", { class: "error", role: "alert", hidden: true });
+    let done = false;
+    function fail(text, input) {
+      error.textContent = text;
+      error.hidden = false;
+      input.focus();
+      input.scrollIntoView({ block: "nearest" });
+      return null;
+    }
+    function submit(ev) {
+      ev.preventDefault();
+      if (done) return;
+      error.hidden = true;
+      const change = read(fail);
+      if (!change) return;
+      done = true;
+      closeSheet();
+      mutateCash(change);
+    }
+    return h("form", { onsubmit: submit, oninput: () => { error.hidden = true; }, noValidate: true }, h("h2", { tabIndex: -1 }, title), ...kids,
+      h("div", { class: "actions" }, error, button("Cancel", closeSheet), h("button", { type: "submit", class: "primary" }, "Save")));
+  }
+  const dateInput = (value, min, max) => h("input", { type: "date", name: "date", value, min, max: max || "2200-12-31" });
+  const bufferField = (cents) => moneyField("Buffer to keep in checking ($)", "buffer", { cents });
+  const dailyField = (cents) => moneyField("Daily spending (gas, food), $ a day", "daily", { cents });
+  const AFTER = "Enter what the accounts hold after that day's pay and bills.";
+
+  function openCashSetup() {
+    const when = dateInput(L.dateInMonth(L.addMonths(L.localDate(new Date()).slice(0, 7), -1), 31), "1900-01-01");
+    const checking = moneyField("Checking ($)", "checking", { required: true, belowZero: true }), savings = moneyField("Savings ($)", "savings");
+    const buffer = bufferField(null), daily = dailyField(null);
+    show(cashForm("Set up cash flow", (fail) => {
+      if (!L.parseDate(when.value)) return fail("Please pick a date.", when);
+      const values = [];
+      for (const f of [checking, savings, buffer, daily]) {
+        const cents = f.read(fail);
+        if (cents === null) return null;
+        values.push(cents);
+      }
+      const made = L.makeCash(values[2], values[3], [{ date: when.value, checking: values[0], savings: values[1] }]);
+      return (now) => { if (now) throw new Error("missing"); return made; };
+    },
+      h("label", { class: "field" }, "Starting date", when),
+      h("p", { class: "hint" }, AFTER + " The forecast starts the next day."),
+      checking.node, savings.node, buffer.node, daily.node,
+      h("p", { class: "hint" }, "Savings, buffer and daily spending can stay blank. Blank means 0.")));
+    checking.input.focus();
+  }
+
+  function openBalance() {
+    const first = cash.balances[0].date, today = L.localDate(new Date());
+    const end = L.dateInMonth(L.cashLastYm(cash), 31), latest = end < today ? today : end;
+    const when = dateInput(today < first ? first : today, first, latest);
+    const checking = moneyField("Checking ($)", "checking", { required: true, belowZero: true }), savings = moneyField("Savings ($)", "savings");
+    const note = h("p", { class: "hint", role: "status" });
+    const typedIn = new Set();
+    function fill() {
+      const date = when.value;
+      if (!cash || !L.parseDate(date) || date < first) { note.textContent = ""; return; }
+      const typed = cash.balances.find((b) => b.date === date), value = typed || forecast(date.slice(0, 7))[date];
+      note.textContent = typed ? "This replaces the balance you entered for " + longDate(date) + "." : value && typedIn.size < 2
+        ? "Amounts you have not typed are the expected ones. Change them to what the accounts really hold. " + assumedText(date) : "";
+      if (!typedIn.has(checking)) checking.fill(value ? value.checking : null);
+      if (!typedIn.has(savings)) savings.fill(value ? value.savings : null);
+    }
+    for (const type of ["input", "change"]) when.addEventListener(type, fill);
+    for (const f of [checking, savings]) f.input.addEventListener("input", () => { typedIn.add(f); });
+    fill();
+    show(cashForm("Update balance", (fail) => {
+      const date = when.value;
+      if (!L.parseDate(date)) return fail("Please pick a date.", when);
+      if (date < first) return fail("Please pick " + longDate(first) + " (the starting date) or later.", when);
+      if (date > latest) return fail("Please pick " + longDate(latest) + " or earlier.", when);
+      const c = checking.read(fail);
+      if (c === null) return null;
+      const s = savings.read(fail);
+      return s === null ? null : (now) => L.setBalance(now, { date, checking: c, savings: s });
+    },
+      h("label", { class: "field" }, "Date", when), h("p", { class: "hint" }, AFTER), checking.node, savings.node, note));
+    checking.input.focus();
+    checking.input.select();
+  }
+
+  function openCashNumbers() {
+    const buffer = bufferField(cash.buffer), daily = dailyField(cash.daily), list = h("div");
+    const confirmed = (change) => () => { closeSheet(); mutateCash(change); };
+    const turnOff = () => ask("Turn cash flow off?", "This removes the balances, buffer and daily spending you entered. Your bills and income stay.",
+      [["Yes, turn it off", confirmed(() => null), "danger"]]);
+    function remove(date) {
+      if (!cash) return closeSheet();
+      const [first, second] = cash.balances;
+      const yes = ["Yes, remove it", () => {
+        const at = [...list.children].findIndex((row) => row.dataset.date === date);
+        cancel(); /* back to the form */
+        mutateCash((now) => L.removeBalance(now, date));
+        const next = list.children[Math.min(at, list.children.length - 1)];
+        if (sheet.open && next) next.querySelector("button").focus();
+      }, "danger"];
+      if (date !== first.date) return ask("Remove this balance?", "The balance of " + longDate(date) + " is removed right away, without Save. Days after it then follow from the one before it.", [yes]);
+      if (!second) return ask("Remove the only balance?", "Without a balance there is no forecast, so this turns cash flow off. The buffer and daily spending are removed too. Your bills and income stay.",
+        [["Yes, turn cash flow off", confirmed((now) => L.removeBalance(now, date)), "danger"]]);
+      ask("Remove the starting balance?", "The forecast would then start from the balance of " + longDate(second.date) + ". Days before it would show no balance. It is removed right away, without Save.", [yes]);
+    }
+    function draw() {
+      if (!cash) return closeSheet(); /* turned off in another tab */
+      list.replaceChildren(...cash.balances.map((b, i) => {
+        const b2 = button("Remove", () => remove(b.date), "danger");
+        b2.setAttribute("aria-label", "Remove the balance of " + longDate(b.date));
+        const line = h("div", { class: "balance" }, h("span", null, longDate(b.date) + (i === 0 ? " (start)" : ""),
+          h("small", null, "Checking " + L.formatMoney(b.checking) + " \u00b7 savings " + L.formatMoney(b.savings))), b2);
+        line.dataset.date = b.date;
+        return line;
+      }).reverse());
+    }
+    draw();
+    const form = cashForm("Buffer & spending", (fail) => {
+      const b = buffer.read(fail);
+      if (b === null) return null;
+      const d = daily.read(fail);
+      return d === null ? null : (now) => L.setCashNumbers(now, b, d);
+    },
+      buffer.node, h("p", { class: "hint" }, "At the end of each month, checking keeps what the next month needs plus this buffer."),
+      daily.node, h("p", { class: "hint" }, "Taken out of checking every day, for things you do not enter as bills."),
+      h("h2", null, "Balances you entered"), list,
+      h("p", null, button("Turn cash flow off", turnOff, "danger")));
+    show(form, draw);
+    form.querySelector("h2").focus();
+  }
+
   /* Backup and restore */
   function download(text, filename) {
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -1146,7 +1508,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     sync();
     if (locked !== null) return render();
     const filename = "family-budget-backup-" + L.localDate(new Date()) + ".json";
-    const text = L.serialize(entries, L.localDate(new Date()));
+    const text = L.serialize(entries, L.localDate(new Date()), cash);
     if (navigator.share && navigator.canShare && matchMedia("(pointer: coarse)").matches) {
       const file = new File([text], filename, { type: "application/json" });
       if (navigator.canShare({ files: [file] })) {
@@ -1163,7 +1525,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       [["Yes, it saved", () => { closeSheet(); markBackedUp(); }, "primary"]]);
   }
   /* Replaces everything, including unreadable data once a copy of it is safe. */
-  function replaceAll(next) {
+  function replaceAll(next, nextCash) {
     closeSheet();
     sync();
     if (locked !== null) {
@@ -1171,6 +1533,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       locked = null;
     }
     entries = next;
+    cash = nextCash;
     const saved = persist();
     render();
     toast(saved ? "Done." : "NOT saved on this device. See the warning at the top.");
@@ -1183,9 +1546,21 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     try { result = file.size > 5e6 ? { ok: false, error: "That file is too big to be a budget backup." } : L.validateBackup(await file.text()); }
     catch (err) { result = { ok: false, error: "The file could not be opened." }; }
     if (!result.ok) return ask("Nothing was changed", result.error, []);
-    const n = L.countItems(result.entries);
-    ask("Restore this backup?", "It holds " + n + (n === 1 ? " item" : " items") + ". It will replace everything that is here now.",
-      [["Replace with this backup", () => replaceAll(result.entries), "danger"]]);
+    sync();
+    render();
+    confirmRestore(result);
+  }
+  function confirmRestore(result) {
+    const n = L.countItems(result.entries), removes = !result.cash && cash !== null;
+    ask("Restore this backup?", "It holds " + n + (n === 1 ? " item" : " items") + (result.cash ? " and a cash flow setup" : "") +
+      ". It will replace everything that is here now." +
+      (result.cash ? (cash ? " Your cash flow balances, buffer and daily spending here will be replaced too." : "")
+        : " It has no cash flow setup" + (removes ? ", so the cash flow balances, buffer and daily spending you entered here will be REMOVED." : ".")),
+      [["Replace with this backup", () => {
+        sync();
+        if (!result.cash && cash && !removes) return confirmRestore(result); /* set up in another tab since the question */
+        replaceAll(result.entries, result.cash || null);
+      }, "danger"]]);
   }
 
   /* Wiring */
@@ -1210,7 +1585,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   $("startOver").onclick = () => {
     const offered = locked;
     ask("Start over with an empty budget?", "Download the unreadable data first if you may want it.",
-      [["Start over", () => { sync(); if (locked === offered) replaceAll([]); else render(); }, "danger"]]);
+      [["Start over", () => { sync(); if (locked === offered) replaceAll([], null); else render(); }, "danger"]]);
     lockOffer = offered;
   };
 

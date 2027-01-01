@@ -85,7 +85,7 @@ header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
 .more{font-size:.65rem;color:var(--soft);text-align:center}
 .bal{margin-top:auto;font-size:.65rem;line-height:1.4;text-align:center;white-space:nowrap;overflow:hidden;color:var(--soft)}
 .bal.neg{color:var(--bad);font-weight:700}
-/* Month-end moves: the same solid color on the day, the key under the calendar and the card, in every theme */
+/* Savings moves: the same solid color on the day, the key under the calendar and the card, in every theme */
 .to-save{--move:#1d5fbf}.from-save{--move:#7a3ea3}
 .day.to-save:not(.today),.day.from-save:not(.today){border:2px solid var(--move);padding:1px}
 .move{display:block;border-radius:4px;background:var(--move);color:#fff;font-size:.65rem;font-weight:700;line-height:1.5;text-align:center;white-space:nowrap;overflow:hidden}
@@ -306,7 +306,8 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     const t = new Date((dayNum(s) + n) * DAY_MS);
     return ymOf(t.getUTCFullYear(), t.getUTCMonth() + 1) + "-" + pad(t.getUTCDate());
   }
-  const weekday = (s) => WEEKDAYS[(((dayNum(s) + 4) % 7) + 7) % 7];
+  const weekdayNum = (s) => (((dayNum(s) + 4) % 7) + 7) % 7; /* 0 = Sunday */
+  const weekday = (s) => WEEKDAYS[weekdayNum(s)];
   function shiftDate(s, n) {
     const d = addDays(s, n);
     if (!parseDate(d)) throw new Error("bad date");
@@ -428,7 +429,8 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
 
   /* Cash flow: what checking and savings should hold at the end of each day.
      cash = { buffer, daily, balances: [{ date, checking, savings }] }, cents, balances sorted by date. A balance is what
-     was typed for the END of its date; the first one is where the forecast starts. Paid marks do not matter here. */
+     was typed for the END of its date; the first one is where the forecast starts. Paid marks do not matter here.
+     Money moves to or from savings at each month end, or, if cash.weekly is there (0 = Sunday ... 6), on that weekday. */
   const CASH_MONTHS = 120;
   const cashLastYm = (cash) => addMonths(cash.balances[0].date.slice(0, 7), CASH_MONTHS);
   /* What each day of month ym adds to checking. */
@@ -437,33 +439,37 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     for (const o of occurrences(entries, ym)) if (!o.skipped) nets[o.day - 1] += o.type === "income" ? o.cents : -o.cents;
     return nets;
   }
-  /* What checking must hold when a month starts so that it never goes below zero during it. */
+  /* What checking must hold before these days so that it never goes below zero during them. */
   function startNeed(nets) {
     let sum = 0, low = 0;
     for (const n of nets) { sum += n; low = Math.min(low, sum); }
     return 0 - low;
   }
   /* { "YYYY-MM-DD": { checking, savings } } from the first balance to the end of month lastYm, at most 10 years.
-     The last day of a month also has move (to savings, or from savings if negative) and short (what is still
-     missing in checking for the next month); its checking and savings are after that move. */
+     A day of a savings move also has move (to savings, or from savings if negative) and short (what is still missing in
+     checking for the time it looks at); its checking and savings are after that move. The move of a month end looks at
+     the next month, a weekly one at the next 31 days. */
+  const LOOK_DAYS = 31;
   function cashForecast(entries, cash, lastYm) {
     const first = cash.balances[0].date, typed = new Map(cash.balances.map((b) => [b.date, b])), days = {};
     const stop = lastYm < cashLastYm(cash) ? lastYm : cashLastYm(cash);
-    let checking = 0, savings = 0, nets = dailyNets(entries, cash.daily, first.slice(0, 7));
+    const weekly = cash.weekly !== undefined, netsOf = (ym) => dailyNets(entries, cash.daily, ym);
+    let checking = 0, savings = 0, nets = netsOf(first.slice(0, 7)), next = netsOf(addMonths(first.slice(0, 7), 1));
     for (let ym = first.slice(0, 7); ym <= stop; ym = addMonths(ym, 1)) {
-      const next = dailyNets(entries, cash.daily, addMonths(ym, 1));
+      const later = netsOf(addMonths(ym, 2)), ahead = nets.concat(next, later);
       for (let d = 1; d <= nets.length; d++) {
         const date = ym + "-" + pad(d), known = typed.get(date);
         if (date < first) continue;
         if (known) ({ checking, savings } = known);
         else checking += nets[d - 1];
-        if (d < nets.length) { days[date] = { checking, savings }; continue; }
-        const keep = startNeed(next) + cash.buffer, move = Math.max(checking - keep, 0 - savings);
+        if (weekly ? weekdayNum(date) !== cash.weekly : d < nets.length) { days[date] = { checking, savings }; continue; }
+        const keep = startNeed(weekly ? ahead.slice(d, d + LOOK_DAYS) : next) + cash.buffer, move = Math.max(checking - keep, 0 - savings);
         checking -= move;
         savings += move;
         days[date] = { checking, savings, move, short: keep - checking };
       }
       nets = next;
+      next = later;
     }
     return days;
   }
@@ -478,13 +484,24 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     }
     return { low: days[lowDate].checking, lowDate, endDate, end };
   }
-  /* The month-end moves that a day's expected amounts count as made: the ones since the last balance typed on or before it. */
+  /* One month's savings moves, also the ones of zero, and what goes to and comes from savings in all. */
+  function monthMoves(days, ym) {
+    const moves = [];
+    let to = 0, from = 0;
+    for (let d = 1; d <= 31; d++) {
+      const date = ym + "-" + pad(d), day = days[date];
+      if (!day || day.move === undefined) continue;
+      moves.push({ date, move: day.move, short: day.short });
+      if (day.move > 0) to += day.move; else from -= day.move;
+    }
+    return { moves, to, from };
+  }
+  /* The savings moves that a day's expected amounts count as made: the ones since the last balance typed on or before it. */
   function movesBehind(cash, days, date) {
-    const typed = cash.balances.filter((b) => b.date <= date), out = [];
-    if (!typed.length) return out;
-    for (let ym = typed[typed.length - 1].date.slice(0, 7), end; (end = dateInMonth(ym, 31)) <= date && days[end]; ym = addMonths(ym, 1))
-      if (days[end].move !== 0) out.push({ date: end, move: days[end].move });
-    return out;
+    const typed = cash.balances.filter((b) => b.date <= date);
+    if (!typed.length) return [];
+    const since = typed[typed.length - 1].date;
+    return Object.keys(days).filter((d) => d >= since && d <= date && days[d].move).map((d) => ({ date: d, move: days[d].move }));
   }
   const isCents = (v, min) => Number.isInteger(v) && v >= min && v <= MAX_CENTS;
   function cleanCash(x) {
@@ -495,27 +512,31 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       if (balances.length && b.date <= balances[balances.length - 1].date) return null;
       balances.push({ date: b.date, checking: b.checking, savings: b.savings });
     }
-    return { buffer: x.buffer, daily: x.daily, balances };
+    const clean = { buffer: x.buffer, daily: x.daily, balances };
+    if (x.weekly === undefined) return clean; /* month end: no field at all */
+    return Number.isInteger(x.weekly) && x.weekly >= 0 && x.weekly <= 6 ? Object.assign(clean, { weekly: x.weekly }) : null;
   }
-  /* Cash changes: each returns a new cash, or throws like the item changes below. */
-  function makeCash(buffer, daily, balances) {
-    const cash = cleanCash({ buffer, daily, balances });
+  /* Cash changes: each returns a new cash, or throws like the item changes below. weekly: 0 to 6, or nothing for month end. */
+  function makeCash(buffer, daily, balances, weekly) {
+    const cash = cleanCash({ buffer, daily, balances, weekly: weekly === null ? undefined : weekly });
     if (!cash) throw new Error("bad cash");
     return cash;
   }
   const needCash = (cash) => { if (!cash) throw new Error("missing"); return cash; };
   function setBalance(cash, balance) {
-    const { buffer, daily, balances } = needCash(cash);
+    const { buffer, daily, balances, weekly } = needCash(cash);
     if (!parseDate(balance.date) || balance.date < balances[0].date) throw new Error("bad date");
-    return makeCash(buffer, daily, balances.filter((b) => b.date !== balance.date).concat(balance).sort((a, b) => (a.date < b.date ? -1 : 1)));
+    return makeCash(buffer, daily, balances.filter((b) => b.date !== balance.date).concat(balance).sort((a, b) => (a.date < b.date ? -1 : 1)), weekly);
   }
   /* Removing the first one makes the next one the starting point; removing the only one turns cash flow off (null). */
   function removeBalance(cash, date) {
-    const { buffer, daily, balances } = needCash(cash), left = balances.filter((b) => b.date !== date);
+    const { buffer, daily, balances, weekly } = needCash(cash), left = balances.filter((b) => b.date !== date);
     if (left.length === balances.length) throw new Error("missing");
-    return left.length ? makeCash(buffer, daily, left) : null;
+    return left.length ? makeCash(buffer, daily, left, weekly) : null;
   }
-  const setCashNumbers = (cash, buffer, daily) => makeCash(buffer, daily, needCash(cash).balances);
+  /* weekly left out keeps what is set; null is month end. */
+  const setCashNumbers = (cash, buffer, daily, weekly) =>
+    makeCash(buffer, daily, needCash(cash).balances, weekly === undefined ? cash.weekly : weekly);
 
   /* Changes. Every function returns a new list and leaves its input alone.
      Each throws Error("missing") if the target item is no longer there. */
@@ -833,9 +854,9 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   const countItems = (entries) => new Set(entries.map((e) => e.groupId)).size;
 
   globalThis.BudgetLogic = {
-    daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate, addDays, daysBetween, weekday, repeatText, keyOf, cutCrossers,
+    daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate, addDays, daysBetween, WEEKDAYS, weekday, repeatText, keyOf, cutCrossers,
     parseAmount, parseBalance, formatMoney, shortMoney, shortBalance, occurrences, totals, yearSummary,
-    cashForecast, cashMonth, movesBehind, cashLastYm, makeCash, setBalance, removeBalance, setCashNumbers,
+    cashForecast, cashMonth, monthMoves, movesBehind, cashLastYm, makeCash, setBalance, removeBalance, setCashNumbers,
     addEntry, changedFields, editOneTime, editSeries, deleteEntry, restoreSkipped, setPaid,
     validateBackup, serialize, countItems,
   };
@@ -1291,22 +1312,40 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     return known.days;
   }
   const nextMonth = (date) => MONTHS[+date.slice(5, 7) % 12];
+  const weeklyMoves = () => cash.weekly !== undefined;
   /* Missing more than the buffer means the bills are not covered; up to the buffer, only the buffer gets used. */
   const tooShort = (day) => day.short > cash.buffer;
   function moveText(date, day) {
+    /* Month end looks at the next calendar month, a weekly move at the next 31 days. */
     return (day.move === 0 ? "Nothing to move" : "Move " + L.formatMoney(Math.abs(day.move)) + (day.move > 0 ? " to savings" : " from savings")) +
-      (day.short > 0 ? ", still short " + L.formatMoney(day.short) + (tooShort(day) ? "" : " of your buffer") + " for " + nextMonth(date) : "") + ".";
+      (day.short > 0 ? ", still short " + L.formatMoney(day.short) + (tooShort(day) ? "" : " of your buffer") + " for " + (weeklyMoves() ? "the next month" : nextMonth(date)) : "") + ".";
   }
   function assumedText(date) {
     const moves = L.movesBehind(cash, forecast(date.slice(0, 7)), date), last = moves[moves.length - 1];
     if (!last) return "";
-    return (moves.length === 1 ? "Assumes you moved " : "Assumes you made each month-end move, the last one ") +
+    return (moves.length === 1 ? "Assumes you moved " : "Assumes you made each " + (weeklyMoves() ? "weekly" : "month-end") + " move, the last one ") +
       L.formatMoney(Math.abs(last.move)) + (last.move > 0 ? " to" : " from") + " savings on " + shortDate(last.date) + ".";
   }
   const keyed = (el, key) => { el.dataset.key = key; return el; };
   const cashOffer = () => [h("h2", null, "Cash flow"),
-    h("p", null, "See what checking should hold each day, and what can go to savings at the end of the month."),
+    h("p", null, "See what checking should hold each day, and what can go to savings each month or each week."),
     h("div", { class: "btns" }, keyed(button("Set up cash flow", openCashSetup), "cash"))];
+
+  const moveMark = (date, day) =>
+    h("b", { class: day.move > 0 ? "move to-save" : day.move < 0 ? "move from-save" : tooShort(day) ? "neg-text" : "" }, moveText(date, day));
+  /* The card's lines about moves: the next one (the first one in any other month), and the month's totals. */
+  function weeklyLines(days, today) {
+    const { moves, to, from } = L.monthMoves(days, shown), here = today.startsWith(shown);
+    const next = here ? moves.find((m) => m.date >= today) : moves[0], when = (date) => L.weekday(date) + ", " + shortDate(date);
+    const after = L.addMonths(shown, 1), later = next ? null : L.monthMoves(forecast(after), after).moves[0];
+    return [
+      next ? h("p", null, (here ? "Next" : "First") + " savings move, " + when(next.date) + ": ", moveMark(next.date, next))
+        : h("p", null, (moves.length ? "No more savings moves in " : "No savings moves in ") + monthName(shown) + "." +
+          (later ? " The next one is " + when(later.date) + "." : "")),
+      moves.length > 0 && h("p", null, "All of " + monthName(shown) + ": ", h("b", null, L.formatMoney(to)), " moved to savings, ",
+        h("b", null, L.formatMoney(from)), " taken from savings."),
+    ];
+  }
 
   function cashCard(days, today) {
     const first = cash.balances[0].date, lastYm = L.cashLastYm(cash), out = [];
@@ -1321,8 +1360,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     if (month) out.push(
       h("p", null, "Lowest checking: ",
         h("b", { class: month.low < 0 ? "neg-text" : "" }, L.formatMoney(month.low)), " on " + shortDate(month.lowDate)),
-      h("p", null, "Month end, " + shortDate(month.endDate) + ": ",
-        h("b", { class: month.end.move > 0 ? "move to-save" : month.end.move < 0 ? "move from-save" : tooShort(month.end) ? "neg-text" : "" }, moveText(month.endDate, month.end))),
+      ...(weeklyMoves() ? weeklyLines(days, today) : [h("p", null, "Month end, " + shortDate(month.endDate) + ": ", moveMark(month.endDate, month.end))]),
       h("small", null, "Estimates only. You make any move at your bank."));
     else if (now || shown <= lastYm) out.push(h("p", null, shown < first.slice(0, 7)
       ? "No balance for " + monthName(shown) + ". Cash flow starts on " + longDate(first) + "."
@@ -1333,10 +1371,10 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   function cashDayLines(date) {
     const day = forecast(date.slice(0, 7))[date];
     if (!day) return [];
-    const typed = cash.balances.find((b) => b.date === date), monthEnd = day.move !== undefined;
+    const typed = cash.balances.find((b) => b.date === date), moves = day.move !== undefined;
     return [
       h("p", null, "Checking at the end of this day: ", h("b", { class: day.checking < 0 ? "neg-text" : "" }, L.formatMoney(day.checking))),
-      monthEnd && h("p", null, "Month end: ", h("b", { class: tooShort(day) ? "neg-text" : "" }, moveText(date, day)),
+      moves && h("p", null, weeklyMoves() ? "Savings move: " : "Month end: ", h("b", { class: tooShort(day) ? "neg-text" : "" }, moveText(date, day)),
         day.move !== 0 && " The checking amount above is after this move.", " Savings then: " + L.formatMoney(day.savings) + "."),
       typed && h("p", { class: "hint" }, "You entered checking " + L.formatMoney(typed.checking) + " and savings " + L.formatMoney(typed.savings) + " for this day."),
     ];
@@ -1396,13 +1434,31 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   }
   const bufferField = (cents) => moneyField("Buffer to keep in checking ($)", "buffer", { cents });
   const dailyField = (cents) => moneyField("Daily spending (gas, food), $ a day", "daily", { cents });
+  /* When money moves to savings. read() gives 0 to 6 for a weekday, or null for month end. */
+  function moveFields(weekly) {
+    const option = (value, label) => h("option", { value }, label);
+    const how = h("select", { name: "moves", onchange: tell }, option("month", "At month end"), option("week", "Every week"));
+    const day = h("select", { name: "weekday", onchange: tell }, ...L.WEEKDAYS.map((name, i) => option(String(i), name)));
+    const dayField = h("label", { class: "field" }, "Day of the week", day), hint = h("p", { class: "hint", role: "status" });
+    how.value = weekly === undefined ? "month" : "week";
+    day.value = String(weekly === undefined ? 5 : weekly);
+    const read = () => (how.value === "week" ? +day.value : null);
+    function tell(ev) {
+      const on = read();
+      dayField.hidden = on === null;
+      hint.textContent = (on === null ? "At the end of each month" : "Every " + L.WEEKDAYS[on]) + ", checking keeps what the next month needs plus the buffer.";
+      if (ev && on !== null) hint.scrollIntoView({ block: "nearest" }); /* the weekday and this text below it may have just appeared */
+    }
+    tell();
+    return { nodes: [h("label", { class: "field" }, "Move to savings", how), dayField, hint], read };
+  }
   /* The one balance that is typed: the evening before the year this budget starts. */
   const START = "2026-12-31";
   const AFTER = "Enter what the accounts held on December 31, 2026, after that day's pay and bills.";
 
   function openCashSetup() {
     const checking = moneyField("Checking ($)", "checking", { required: true, belowZero: true }), savings = moneyField("Savings ($)", "savings");
-    const buffer = bufferField(null), daily = dailyField(null);
+    const buffer = bufferField(null), daily = dailyField(null), moves = moveFields();
     show(cashForm("Set up cash flow", (fail) => {
       const values = [];
       for (const f of [checking, savings, buffer, daily]) {
@@ -1410,12 +1466,12 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
         if (cents === null) return null;
         values.push(cents);
       }
-      const made = L.makeCash(values[2], values[3], [{ date: START, checking: values[0], savings: values[1] }]);
+      const made = L.makeCash(values[2], values[3], [{ date: START, checking: values[0], savings: values[1] }], moves.read());
       return (now) => { if (now) throw new Error("missing"); return made; };
     },
       h("p", { class: "hint" }, AFTER + " The forecast starts January 1."),
       checking.node, savings.node, buffer.node, daily.node,
-      h("p", { class: "hint" }, "Savings, buffer and daily spending can stay blank. Blank means 0.")));
+      h("p", { class: "hint" }, "Savings, buffer and daily spending can stay blank. Blank means 0."), ...moves.nodes));
     checking.input.focus();
   }
 
@@ -1431,7 +1487,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       const s = savings.read(fail);
       return s === null ? null : (now) => {
         if (!now) throw new Error("missing");
-        return L.makeCash(now.buffer, now.daily, [{ date: START, checking: c, savings: s }]);
+        return L.makeCash(now.buffer, now.daily, [{ date: START, checking: c, savings: s }], now.weekly);
       };
     },
       h("p", { class: "hint" }, AFTER), checking.node, savings.node,
@@ -1441,7 +1497,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   }
 
   function openCashNumbers() {
-    const buffer = bufferField(cash.buffer), daily = dailyField(cash.daily), list = h("div");
+    const buffer = bufferField(cash.buffer), daily = dailyField(cash.daily), moves = moveFields(cash.weekly), list = h("div");
     const confirmed = (change) => () => { closeSheet(); mutateCash(change); };
     const turnOff = () => ask("Turn cash flow off?", "This removes the balances, buffer and daily spending you entered. Your bills and income stay.",
       [["Yes, turn it off", confirmed(() => null), "danger"]]);
@@ -1476,9 +1532,10 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       const b = buffer.read(fail);
       if (b === null) return null;
       const d = daily.read(fail);
-      return d === null ? null : (now) => L.setCashNumbers(now, b, d);
+      const weekly = moves.read();
+      return d === null ? null : (now) => L.setCashNumbers(now, b, d, weekly);
     },
-      buffer.node, h("p", { class: "hint" }, "At the end of each month, checking keeps what the next month needs plus this buffer."),
+      buffer.node, ...moves.nodes,
       daily.node, h("p", { class: "hint" }, "Taken out of checking every day, for things you do not enter as bills."),
       h("h2", null, "Balances you entered"), list,
       h("p", null, button("Turn cash flow off", turnOff, "danger")));

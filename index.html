@@ -99,6 +99,9 @@ b.move{display:inline-block;padding:0 6px;font-size:1em;white-space:normal}
 .cash .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px}
 .cash small{display:block;color:var(--soft)}
 .cash .totals{grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0}
+/* Year view adds the savings bubble: four across when wide, two by two on a phone */
+.totals.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:700px){.totals.four{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .cash .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .cash .btns button{flex:1 1 auto}
 .neg-text{color:var(--bad);font-weight:600}
@@ -241,6 +244,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     <div><span>Income</span><b id="tIncome"></b></div>
     <div><span>Bills</span><b id="tBills"></b></div>
     <div id="leftBox"><span id="leftLabel">Left</span><b id="tLeft"></b></div>
+    <div id="savedBox" hidden><span id="savedLabel"></span><b id="tSaved"></b></div>
   </section>
   <p class="owed" id="owed"></p>
   <section class="cash" id="cash" aria-label="Cash flow" hidden></section>
@@ -970,6 +974,15 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     for (const id of ["owed", "calendar", "listTitle", "list"]) $(id).hidden = yearly;
     $("cash").hidden = yearly || locked !== null;
     const days = forecast(yearly ? y + "-12" : shown);
+    /* Savings at the end of the shown year, counting the years since the starting balance of December 31, 2026. */
+    const saved = yearly && cash && locked === null ? days[y + "-12-31"] : null;
+    const years = saved ? y - +cash.balances[0].date.slice(0, 4) : 0;
+    $("savedBox").hidden = !(years >= 1);
+    $("savedBox").parentElement.classList.toggle("four", years >= 1);
+    if (years >= 1) {
+      $("savedLabel").textContent = "Savings after " + years + (years === 1 ? " year" : " years");
+      $("tSaved").textContent = L.formatMoney(saved.savings);
+    }
     $("legend").hidden = $("year").hidden = !yearly;
     $("year").replaceChildren(...(yearly ? summary.months.map((month) => monthCard(month, today, L.cashMonth(days, month.ym))) : []));
     $("tIncome").textContent = L.formatMoney(t.income);

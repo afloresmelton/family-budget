@@ -115,6 +115,9 @@ dialog h2{margin:0 0 10px}
 .toggle input:focus-visible+span{outline:3px solid var(--ink)}
 .repeat{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;margin:12px 0;border:2px solid var(--accent);border-radius:12px;font-weight:600;cursor:pointer}
 .repeat input{width:30px;height:30px;flex:none;accent-color:var(--accent)}
+.repeat select{flex:1;min-width:0;min-height:44px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-weight:400}
+.hint{margin:6px 0;color:var(--soft);font-size:.9rem}
+.stack small{display:block;font-weight:400}
 .error{flex-basis:100%;color:var(--bad);font-weight:600;margin:0}
 .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
 .stack{display:flex;flex-direction:column;gap:8px}
@@ -268,6 +271,21 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   }
   const localDate = (d) => ymOf(d.getFullYear(), d.getMonth() + 1) + "-" + pad(d.getDate());
 
+  /* Whole days counted in UTC, so clock changes and time zones never matter. */
+  const DAY_MS = 864e5, WEEKDAYS = "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split(" ");
+  const dayNum = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8)) / DAY_MS;
+  const daysBetween = (a, b) => dayNum(b) - dayNum(a);
+  function addDays(s, n) {
+    const t = new Date((dayNum(s) + n) * DAY_MS);
+    return ymOf(t.getUTCFullYear(), t.getUTCMonth() + 1) + "-" + pad(t.getUTCDate());
+  }
+  const weekday = (s) => WEEKDAYS[(((dayNum(s) + 4) % 7) + 7) % 7];
+  function shiftDate(s, n) {
+    const d = addDays(s, n);
+    if (!parseDate(d)) throw new Error("bad date");
+    return d;
+  }
+
   /* Money */
   function parseAmount(text) {
     const s = String(text).trim().replace(/^\$\s*/, "");
@@ -287,6 +305,32 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     return "$" + Math.max(1, Math.round(d));
   }
 
+  /* A repeating item without "freq" is monthly: its skip/over/paid keys and its end are months.
+     With freq "week" or "2weeks" it falls on start + 7n or 14n days; its keys are those dates, its end is the
+     last date allowed, over[key].date moves that one to another date, and it has no "day". (An older copy of
+     this page needs "day", so it refuses such data and leaves it alone instead of turning it into monthly items.) */
+  const isFreq = (v) => v === "week" || v === "2weeks";
+  const stepOf = (e) => (e.freq === "week" ? 7 : 14);
+  const isOn = (e, key) => parseDate(key) !== null && key >= e.start && (e.end === null || key <= e.end) &&
+    daysBetween(e.start, key) % stepOf(e) === 0;
+  const movedTo = (e, key) => (e.over[key] && e.over[key].date) || key;
+  /* Keys of the ones shown in month ym: those that fall there, minus moved ones, plus ones moved into it. */
+  function weeklyKeys(e, ym) {
+    const keys = [], step = stepOf(e), last = dateInMonth(ym, 31);
+    const skipAhead = Math.max(0, Math.ceil(daysBetween(e.start, ym + "-01") / step)) * step;
+    for (let key = addDays(e.start, skipAhead); key <= last && (e.end === null || key <= e.end); key = addDays(key, step))
+      if (movedTo(e, key) === key) keys.push(key);
+    for (const key of Object.keys(e.over)) if (movedTo(e, key) !== key && movedTo(e, key).startsWith(ym)) keys.push(key);
+    return keys;
+  }
+  /* What identifies one occurrence in the functions below: its month (monthly, one-time) or its own date. */
+  const keyOf = (o) => o.key || o.ym;
+  function repeatText(freq, date) {
+    if (isFreq(freq)) return (freq === "week" ? "Every week on " : "Every 2 weeks on ") + weekday(date);
+    const day = +date.slice(8);
+    return "Every month on day " + day + (day > 28 ? " (or the last day of a shorter month)" : "");
+  }
+
   /* Occurrences and totals */
   const startYm = (e) => e.start.slice(0, 7);
   function inMonth(e, ym) {
@@ -296,6 +340,16 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   function occurrences(entries, ym) {
     const out = [];
     for (const e of entries) {
+      if (e.freq) {
+        for (const key of weeklyKeys(e, ym)) {
+          const v = Object.assign({}, e, e.over[key]), date = movedTo(e, key);
+          out.push({
+            id: e.id, groupId: e.groupId, type: v.type, name: v.name, cents: v.cents, repeat: true, freq: e.freq, key,
+            ym, date, day: +date.slice(8), paid: e.paid[key] === true, skipped: e.skip[key] === true,
+          });
+        }
+        continue;
+      }
       if (!inMonth(e, ym)) continue;
       const v = Object.assign({}, e, e.repeat ? e.over[ym] : null);
       const date = e.repeat ? dateInMonth(ym, v.day) : e.start;
@@ -334,14 +388,22 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
 
   /* Changes. Every function returns a new list and leaves its input alone.
      Each throws Error("missing") if the target item is no longer there. */
-  function find(list, id, ym) {
+  function find(list, id, key) {
     const e = list.find((x) => x.id === id);
-    if (!e || (ym && !inMonth(e, ym))) throw new Error("missing");
+    if (!e || (key && !(e.freq ? isOn(e, key) : isYm(key) && inMonth(e, key)))) throw new Error("missing");
     return e;
+  }
+  function needFreq(freq) {
+    if (!isFreq(freq)) throw new Error("bad freq");
+    return freq;
   }
   function addEntry(entries, item, id) {
     const d = parseDate(item.date);
     if (!d) throw new Error("bad date");
+    if (item.freq !== undefined) return copy(entries).concat({
+      id, groupId: id, type: item.type, name: item.name, cents: item.cents, repeat: true, freq: needFreq(item.freq),
+      start: item.date, end: null, skip: {}, over: {}, paid: {},
+    });
     return copy(entries).concat({
       id, groupId: id, type: item.type, name: item.name, cents: item.cents, repeat: !!item.repeat,
       start: item.date, day: d.d, end: null, skip: {}, over: {}, paid: {},
@@ -352,7 +414,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     for (const k of Object.keys(after)) if (after[k] !== before[k]) out[k] = after[k];
     return out;
   }
-  /* One-time item. changes: any of {type,name,cents,date,repeat} */
+  /* One-time item. changes: any of {type,name,cents,date,repeat,freq}. freq makes it weekly or every 2 weeks. */
   function editOneTime(entries, id, changes) {
     const list = copy(entries), e = find(list, id);
     if (e.repeat) throw new Error("missing");
@@ -365,7 +427,12 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       e.start = changes.date;
       e.day = d.d;
     }
-    if (changes.repeat) e.repeat = true;
+    if (changes.freq !== undefined) {
+      e.freq = needFreq(changes.freq);
+      e.repeat = true;
+      e.paid = e.paid[startYm(e)] ? { [e.start]: true } : {};
+      delete e.day;
+    } else if (changes.repeat) e.repeat = true;
     return list;
   }
   function applyBase(part, changes) {
@@ -378,6 +445,96 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       if (!Object.keys(part.over[ym]).length) delete part.over[ym];
     }
   }
+  /* Weekly and every-2-weeks items */
+  function shiftPart(e, n) {
+    e.start = shiftDate(e.start, n);
+    if (e.end !== null) e.end = shiftDate(e.end, n);
+    for (const map of ["paid", "skip", "over"])
+      e[map] = Object.fromEntries(Object.entries(e[map]).map(([key, v]) => [shiftDate(key, n), v]));
+    for (const o of Object.values(e.over)) if (o.date) o.date = shiftDate(o.date, n);
+  }
+  function setOverride(e, key, o) {
+    if (o.date === key) delete o.date;
+    if (Object.keys(o).length) e.over[key] = o; else delete e.over[key];
+  }
+  function dropFrom(e, key) {
+    for (const map of ["paid", "skip", "over"]) for (const k of Object.keys(e[map])) if (k >= key) delete e[map][k];
+  }
+  /* changes may hold date, the new date of the one being edited. Paid marks, skips and moves stay with
+     their own occurrence, so when a series is shifted they shift with it. */
+  function editWeekly(list, part, key, changes, scope, newId) {
+    const fields = {};
+    for (const k of ["name", "cents", "type"]) if (k in changes) fields[k] = changes[k];
+    const date = "date" in changes ? changes.date : null;
+    if (date !== null && !parseDate(date)) throw new Error("bad date");
+    if (scope === "one") {
+      setOverride(part, key, Object.assign({}, part.over[key], fields, date && { date }));
+      return list;
+    }
+    let targets = list.filter((e) => e.groupId === part.groupId), shift = 0;
+    if (scope === "all") {
+      if (date) shift = daysBetween(movedTo(part, key), date);
+    } else if (scope === "future") {
+      const before = targets.filter((e) => e.start < part.start);
+      const later = targets.filter((e) => e.start > part.start);
+      if (part.start !== key) {
+        const next = copy(part);
+        next.id = newId;
+        next.start = key;
+        for (const map of ["paid", "skip", "over"]) for (const k of Object.keys(next[map])) if (k < key) delete next[map][k];
+        dropFrom(part, key);
+        part.end = addDays(key, -stepOf(part));
+        before.push(part);
+        list.push(next);
+        part = next;
+      }
+      if (date) {
+        /* The new part may not reach back over the ones that stay. */
+        if (before.some((e) => e.end >= date)) throw new Error("bad date");
+        shift = daysBetween(key, date);
+        if (part.over[key]) { delete part.over[key].date; setOverride(part, key, part.over[key]); }
+      }
+      targets = [part].concat(later);
+    } else throw new Error("bad scope");
+    for (const e of targets) {
+      Object.assign(e, fields);
+      stripOverrides(e, fields);
+      if (shift) shiftPart(e, shift);
+    }
+    return list;
+  }
+  function stopWeekly(list, part, key) {
+    return list.filter((x) => {
+      if (x.groupId !== part.groupId || x.start < part.start) return true;
+      if (x !== part || x.start === key) return false;
+      dropFrom(x, key);
+      x.end = addDays(key, -stepOf(x));
+      return true;
+    });
+  }
+  /* Stop and "this one and after" cut a series by scheduled date (the key), not by the date shown. This lists
+     the ones that therefore fall on the other side of the one being edited than their shown date suggests:
+     "also" are cut with it though dated earlier, "kept" stay though dated later. */
+  function cutCrossers(entries, id, key) {
+    const part = find(entries, id, key), shownOn = movedTo(part, key), also = [], kept = [];
+    const lo = key < shownOn ? key : shownOn, hi = key < shownOn ? shownOn : key;
+    for (const e of entries) {
+      if (e.groupId !== part.groupId) continue;
+      const keys = new Set(Object.keys(e.over)), step = stepOf(e);
+      if (key !== shownOn) {
+        const skipAhead = Math.max(0, Math.ceil(daysBetween(e.start, lo) / step)) * step;
+        for (let k = addDays(e.start, skipAhead); k <= hi && (e.end === null || k <= e.end); k = addDays(k, step)) keys.add(k);
+      }
+      for (const k of keys) {
+        if (e === part && k === key) continue;
+        const date = movedTo(e, k), cut = e === part ? k > key : e.start > part.start;
+        if (cut && date < shownOn) also.push(date);
+        if (!cut && date > shownOn) kept.push(date);
+      }
+    }
+    return { also: also.sort(), kept: kept.sort() };
+  }
+  /* In the functions below "ym" is the month, or for weekly and every-2-weeks items the date key (see keyOf). */
   /* Repeating item, seen in month ym. changes: only the changed {name,cents,type,day}.
      scope: "one" | "future" | "all". newId is used if "future" has to split. */
   function editSeries(entries, id, ym, changes, scope, newId) {
@@ -385,6 +542,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     let part = find(list, id, ym);
     if (!part.repeat) throw new Error("missing");
     if (!Object.keys(changes).length) return list;
+    if (part.freq) return editWeekly(list, part, ym, changes, scope, newId);
     if (scope === "one") {
       const o = Object.assign({}, part.over[ym]);
       for (const k of FIELDS) if (k in changes) o[k] = changes[k];
@@ -421,6 +579,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     find(list, id, ym);
     if (scope === "one") { e.skip[ym] = true; return list; }
     if (scope !== "future") throw new Error("bad scope");
+    if (e.freq) return stopWeekly(list, e, ym);
     return list.filter((x) => {
       if (x.groupId !== e.groupId) return true;
       if (startYm(x) >= ym) return false;
@@ -469,8 +628,41 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     }
     return out;
   }
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function cleanWeekly(x) {
+    if (x.repeat !== true || !isFreq(x.freq) || has(x, "day") || !parseDate(x.start)) return null;
+    if (!["name", "cents", "type"].every((k) => checks[k](x[k]))) return null;
+    if (x.end !== null && !(parseDate(x.end) && x.end >= x.start)) return null;
+    const e = { id: x.id, groupId: x.groupId, type: x.type, name: x.name, cents: x.cents, repeat: true, freq: x.freq, start: x.start, end: x.end };
+    for (const map of ["skip", "over", "paid"]) {
+      if (!isObj(x[map])) return null;
+      e[map] = {};
+      for (const key of Object.keys(x[map])) {
+        const raw = x[map][key], v = !isOn(e, key) ? null : map === "over" ? overrideFields(raw) : flag(raw);
+        if (v === null || has(v, "day")) return null;
+        if (map === "over" && has(raw, "date")) {
+          if (!parseDate(raw.date)) return null;
+          v.date = raw.date;
+        }
+        e[map][key] = v;
+      }
+    }
+    return e;
+  }
+  /* The parts of one weekly series have the same frequency and follow each other without overlapping. */
+  function partsFit(entries) {
+    const groups = new Map();
+    for (const e of entries) groups.set(e.groupId, (groups.get(e.groupId) || []).concat(e));
+    for (const parts of groups.values()) {
+      if (!parts.some((e) => e.freq)) continue;
+      parts.sort((a, b) => (a.start < b.start ? -1 : 1));
+      if (!parts.every((e, i) => e.freq === parts[0].freq && (i === parts.length - 1 || (e.end !== null && e.end < parts[i + 1].start)))) return false;
+    }
+    return true;
+  }
   function cleanEntry(x) {
     if (!isObj(x) || !isId(x.id) || !isId(x.groupId) || typeof x.repeat !== "boolean") return null;
+    if (has(x, "freq")) return cleanWeekly(x);
     if (!FIELDS.every((k) => checks[k](x[k])) || !parseDate(x.start)) return null;
     if (x.end !== null && !(isYm(x.end) && x.end >= x.start.slice(0, 7))) return null;
     const skip = monthMap(x.skip, flag), paid = monthMap(x.paid, flag), over = monthMap(x.over, overrideFields);
@@ -495,6 +687,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       ids.add(e.id);
       entries.push(e);
     }
+    if (!partsFit(entries)) return fail("The repeating items in this file do not fit together.");
     return { ok: true, entries, lastBackup: parseDate(data.lastBackup) ? data.lastBackup : null };
   }
   const serialize = (entries, lastBackup) =>
@@ -504,7 +697,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   const countItems = (entries) => new Set(entries.map((e) => e.groupId)).size;
 
   globalThis.BudgetLogic = {
-    daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate,
+    daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate, addDays, daysBetween, weekday, repeatText, keyOf, cutCrossers,
     parseAmount, formatMoney, shortMoney, occurrences, totals, yearSummary,
     addEntry, changedFields, editOneTime, editSeries, deleteEntry, restoreSkipped, setPaid,
     validateBackup, serialize, countItems,
@@ -541,6 +734,9 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   const newId = () => "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
   const monthName = (ym) => MONTHS[L.splitYm(ym).m - 1] + " " + L.splitYm(ym).y;
   const longDate = (d) => MONTHS[+d.slice(5, 7) - 1] + " " + +d.slice(8) + ", " + d.slice(0, 4);
+  const shortDate = (d) => MONTHS[+d.slice(5, 7) - 1].slice(0, 3) + " " + +d.slice(8);
+  /* An answer button with a line under it that says what will happen. */
+  const choice = (label, detail) => h("span", null, label, h("small", null, detail));
   function toast(text) {
     $("toast").textContent = text;
     $("toast").hidden = false;
@@ -590,7 +786,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     let ok = false;
     if (locked === null) {
       try { entries = change(entries); ok = true; persist(); }
-      catch (err) { toast("That item was changed somewhere else. Please try again."); }
+      catch (err) { toast(err.message === "bad date" ? "That date does not work here. Nothing was changed." : "That item was changed somewhere else. Please try again."); }
     }
     render();
     return ok;
@@ -643,7 +839,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       ? h("ul", { class: "list" }, ...all.map(row))
       : h("div", { class: "empty" },
         h("p", null, entries.length ? "Nothing in this month." : "Welcome! Your budget is empty."),
-        h("p", null, "Tap a day on the calendar, or the + Add button, to enter your first bill or income. Tick \"Repeats every month\" for things like rent or a paycheck.")));
+        h("p", null, "Tap a day on the calendar, or the + Add button, to enter your first bill or income. Use \"Repeats\" for things like rent or a paycheck.")));
     $("lockBanner").hidden = locked === null;
     $("backup").disabled = locked !== null;
     $("lastBackup").textContent = "Last backup: " + (lastBackup ? longDate(lastBackup) : "never");
@@ -716,17 +912,18 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     const main = h("button", { type: "button", class: "item", onclick: () => (o.skipped ? openSkipped(o) : openForm(o)) },
       h("span", { class: "when" }, String(o.day)),
       h("span", { class: "what" }, o.name, h("small", null,
-        (o.type === "income" ? "Income" : "Bill") + (o.repeat ? " \u00b7 \u21bb monthly" : "") + (o.skipped ? " \u00b7 skipped this month" : ""))),
+        (o.type === "income" ? "Income" : "Bill") + (o.freq ? " \u00b7 \u21bb " + (o.freq === "week" ? "weekly" : "every 2 weeks") + (o.date !== o.key ? " \u00b7 moved from " + shortDate(o.key) : "") : o.repeat ? " \u00b7 \u21bb monthly" : "") +
+          (o.skipped ? (o.freq ? " \u00b7 skipped" : " \u00b7 skipped this month") : ""))),
       h("span", { class: "amt " + o.type }, (o.type === "income" ? "+" : "") + L.formatMoney(o.cents)));
     if (o.skipped) {
-      return h("li", { class: "row skipped" }, main, button("Restore", () => mutate((list) => L.restoreSkipped(list, o.id, o.ym))));
+      return h("li", { class: "row skipped" }, main, button("Restore", () => mutate((list) => L.restoreSkipped(list, o.id, L.keyOf(o)))));
     }
     const box = h("input", {
       type: "checkbox", checked: o.paid,
-      onchange: (ev) => { const on = ev.target.checked; mutate((list) => L.setPaid(list, o.id, o.ym, on)); },
+      onchange: (ev) => { const on = ev.target.checked; mutate((list) => L.setPaid(list, o.id, L.keyOf(o), on)); },
     });
-    box.dataset.key = o.id;
-    box.setAttribute("aria-label", (o.type === "income" ? "Received: " : "Paid: ") + o.name);
+    box.dataset.key = o.freq ? o.id + ":" + o.key : o.id;
+    box.setAttribute("aria-label", (o.type === "income" ? "Received: " : "Paid: ") + o.name + (o.freq ? ", " + longDate(o.date) : ""));
     return h("li", { class: "row" + (o.paid ? " done" : "") },
       h("label", { class: "check" }, box, o.type === "income" ? "Received" : "Paid"), main);
   }
@@ -772,13 +969,30 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     show(build(), () => sheet.replaceChildren(build()));
   }
 
-  function askDeleteAll(name, action) {
+  function askDeleteAll(name, action, weekly) {
+    if (weekly) return ask("Delete all of them?", "This removes every " + name + " from the calendar, including past ones.",
+      [["Yes, delete all of them", action, "danger"]]);
     ask("Delete every month?", "This removes " + name + " from all months, including past ones.",
       [["Yes, delete every month", action, "danger"]]);
   }
+  /* What "stop" or "this one and after" reaches. Without a payday moved past another, the short text is true. */
+  function cutText(o, plain, lead, left) {
+    const { also, kept } = L.cutCrossers(entries, o.id, o.key);
+    if (!also.length && !kept.length) return plain;
+    const names = (dates) => dates.map(longDate).join("; ");
+    return lead + " every one scheduled after " + longDate(o.key) +
+      (also.length ? ", including " + names(also) + " though dated earlier" : "") + "." +
+      (kept.length ? " Not " + names(kept) + ": dated later, but scheduled before." : "") +
+      " Ones scheduled earlier " + left + ".";
+  }
   function openSkipped(o) {
     const apply = (change) => () => { closeSheet(); mutate(change); };
-    const remove = (scope) => apply((list) => L.deleteEntry(list, o.id, o.ym, scope));
+    const remove = (scope) => apply((list) => L.deleteEntry(list, o.id, L.keyOf(o), scope));
+    if (o.freq) return ask(o.name, "Skipped on " + longDate(o.date) + ". " + L.repeatText(o.freq, o.key) + ".", [
+      ["Restore this one", apply((list) => L.restoreSkipped(list, o.id, o.key)), "primary"],
+      [choice("Stop from this one on", cutText(o, "Removes this one and every later one.", "Removes this one and", "stay")), remove("future")],
+      ["Delete all of them", () => askDeleteAll(o.name, remove("all"), true), "danger"],
+    ]);
     ask(o.name, "Skipped in " + monthName(o.ym) + ".", [
       ["Restore this month", apply((list) => L.restoreSkipped(list, o.id, o.ym)), "primary"],
       ["Stop from this month on", remove("future")],
@@ -792,19 +1006,28 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     const today = L.localDate(new Date());
     const here = view === "year" ? shown.slice(0, 4) : shown;
     const start = occ ? occ.date : date || (today.startsWith(here) ? today : view === "year" ? here + "-01-01" : shown + "-01");
-    const series = !!(occ && occ.repeat);
+    const series = !!(occ && occ.repeat), weekly = series && !!occ.freq;
     const radio = (value, label) => h("label", null,
       h("input", { type: "radio", name: "type", value, checked: (occ ? occ.type : "bill") === value }), h("span", null, label));
     const name = h("input", { name: "name", maxLength: 60, autocomplete: "off", value: occ ? occ.name : "" });
     const amount = h("input", { name: "amount", inputMode: "decimal", autocomplete: "off", value: occ ? L.formatMoney(occ.cents).slice(1) : "" });
-    const when = series
+    const when = series && !weekly
       ? h("select", { name: "day" }, ...Array.from({ length: 31 }, (_, i) => h("option", { value: String(i + 1) }, String(i + 1))))
       : h("input", { type: "date", name: "date", value: start, min: "1900-01-01", max: "2200-12-31" });
-    if (series) when.value = String(occ.setDay);
-    const repeat = h("input", { type: "checkbox" });
+    if (series && !weekly) when.value = String(occ.setDay);
+    const repeat = h("select", { name: "repeat", onchange: tellRepeat },
+      ...[["none", "Does not repeat"], ["week", "Every week"], ["2weeks", "Every 2 weeks"], ["month", "Every month"]]
+        .map(([value, label]) => h("option", { value }, label)));
+    const hint = h("p", { class: "hint", role: "status", hidden: true });
+    if (!series) for (const type of ["input", "change"]) when.addEventListener(type, tellRepeat);
     const error = h("p", { class: "error", role: "alert", hidden: true });
     let done = false;
 
+    function tellRepeat() {
+      hint.hidden = repeat.value === "none";
+      hint.textContent = !L.parseDate(when.value) ? "Pick the first date."
+        : "\u21bb " + L.repeatText(repeat.value, when.value) + ", starting " + longDate(when.value) + ".";
+    }
     function fail(text, input) {
       error.textContent = text;
       error.hidden = false;
@@ -823,6 +1046,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       const value = { type: form.querySelector("input[name=type]:checked").value, name: name.value.trim(), cents: L.parseAmount(amount.value) };
       if (!value.name) return fail("Please enter a name.", name);
       if (value.cents === null) return fail("Please enter an amount above zero, like 45 or 1,234.56.", amount);
+      if (weekly) return saveWeekly(value);
       if (series) {
         value.day = +when.value;
         const changes = L.changedFields({ type: occ.type, name: occ.name, cents: occ.cents, day: occ.setDay }, value);
@@ -836,15 +1060,45 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       }
       value.date = when.value;
       if (!L.parseDate(value.date)) return fail("Please pick a date.", when);
-      value.repeat = repeat.checked;
+      value.repeat = repeat.value !== "none";
+      if (value.repeat && repeat.value !== "month") value.freq = repeat.value;
       shown = value.date.slice(0, 7);
       if (!occ) return finish((list) => L.addEntry(list, value, newId()));
       const changes = L.changedFields({ type: occ.type, name: occ.name, cents: occ.cents, date: occ.date, repeat: false }, value);
       finish((list) => L.editOneTime(list, occ.id, changes));
     }
 
+    function saveWeekly(value) {
+      value.date = when.value;
+      if (!L.parseDate(value.date)) return fail("Please pick a date.", when);
+      const changes = L.changedFields({ type: occ.type, name: occ.name, cents: occ.cents, date: occ.date }, value);
+      if (!Object.keys(changes).length) return closeSheet();
+      const moved = "date" in changes, days = L.daysBetween(occ.date, value.date), count = Math.abs(days);
+      const edit = (scope) => (list) => L.editSeries(list, occ.id, occ.key, changes, scope, newId());
+      const works = (scope) => { try { edit(scope)(entries); return true; } catch (err) { return err.message !== "bad date"; } };
+      const apply = (scope) => () => { if (moved && !done) shown = value.date.slice(0, 7); finish(edit(scope)); };
+      const choices = [[choice("Just this one", moved
+        ? "Moves " + longDate(occ.date) + " to " + L.weekday(value.date) + ", " + longDate(value.date) + ". The others stay where they are."
+        : "Only " + longDate(occ.date) + "."), apply("one"), "primary"]];
+      const future = works("future");
+      if (future) choices.push([choice("This one and after", moved
+        ? L.repeatText(occ.freq, value.date) + " from " + longDate(value.date) + " on. Paid marks, skipped ones and ones you moved shift too. " +
+          cutText(occ, "Earlier ones stay.", "Applies to this one and", "stay")
+        : cutText(occ, "From " + longDate(occ.date) + " on. Earlier ones stay as they are.", "Changes this one and", "stay as they are")), apply("future")]);
+      if (works("all")) choices.push([choice("All of them", moved
+        ? "Moves every one " + count + (count === 1 ? " day " : " days ") + (days > 0 ? "later" : "earlier") + ", past ones too. Paid marks, skipped ones and ones you moved shift too."
+        : "Past ones too."), apply("all")]);
+      ask("Change which ones?", occ.name + ". " + L.repeatText(occ.freq, occ.key) + "." +
+        (future ? "" : " \"This one and after\" is not offered because the new date is not after the one before it."), choices);
+    }
+
     function remove() {
-      const apply = (scope) => () => finish((list) => L.deleteEntry(list, occ.id, occ.ym, scope));
+      const apply = (scope) => () => finish((list) => L.deleteEntry(list, occ.id, L.keyOf(occ), scope));
+      if (weekly) return ask("Delete which ones?", occ.name + ", " + longDate(occ.date) + ". " + L.repeatText(occ.freq, occ.key) + ".", [
+        [choice("Skip just this one", "You can restore it later."), apply("one"), "primary"],
+        [choice("Stop from this one on", cutText(occ, "Removes this one and every later one. Earlier ones stay.", "Removes this one and", "stay")), apply("future")],
+        ["Delete all of them", () => askDeleteAll(occ.name, apply("all"), true), "danger"],
+      ]);
       if (!series) return ask("Delete this item?", occ.name, [["Delete", apply(), "danger"]]);
       ask("Delete which months?", occ.name + " repeats every month.", [
         ["Skip just this month", apply("one"), "primary"],
@@ -858,9 +1112,12 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       h("div", { class: "toggle" }, radio("bill", "Bill"), radio("income", "Income")),
       h("label", { class: "field" }, "Name", name),
       h("label", { class: "field" }, "Amount ($)", amount),
-      !series && h("label", { class: "repeat" }, repeat, "Repeats every month"),
-      h("label", { class: "field" }, series ? "Day of the month" : "Date", when),
-      series && h("p", null, "\u21bb Repeats every month. Editing from " + monthName(occ.ym) + "."),
+      !series && h("label", { class: "repeat" }, "Repeats", repeat),
+      h("label", { class: "field" }, weekly ? "Date of this one" : series ? "Day of the month" : "Date", when),
+      !series && hint,
+      weekly && h("p", null, "\u21bb " + L.repeatText(occ.freq, occ.key) + "." + (occ.date !== occ.key ? " This one was moved from " + longDate(occ.key) + "." : "") +
+        " To change how often it repeats, stop it and add a new one."),
+      series && !weekly && h("p", null, "\u21bb Repeats every month. Editing from " + monthName(occ.ym) + "."),
       h("div", { class: "actions" },
         error,
         occ && button("Delete", remove, "danger"),

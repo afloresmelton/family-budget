@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16191c" media="(prefers-color-scheme: dark)">
+<title>Family Budget</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6f62'/%3E%3Crect x='12' y='16' width='40' height='36' rx='5' fill='white'/%3E%3Crect x='12' y='16' width='40' height='10' fill='%23f2c14e'/%3E%3Cpath d='M22 38l7 7 13-14' fill='none' stroke='%232f6f62' stroke-width='5'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{color-scheme:light dark;--bg:#f5f3ee;--card:#fff;--ink:#22272b;--soft:#5d666d;--line:#dcd7cd;--accent:#2f6f62;--on-accent:#fff;--bill:#8a5a12;--bill-bg:#f8ecd6;--inc:#1d6b45;--inc-bg:#dff1e6;--bad:#b3261e;--warn-bg:#fdeac0}
+@media (prefers-color-scheme:dark){:root{--bg:#16191c;--card:#212529;--ink:#eceff1;--soft:#a7b0b7;--line:#373d43;--accent:#7cc4b3;--on-accent:#10231f;--bill:#f0c57a;--bill-bg:#3d3018;--inc:#8fd9ae;--inc-bg:#173a28;--bad:#ff8a80;--warn-bg:#4a3a10}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:900px;margin:0 auto;padding:8px max(8px,env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;min-width:44px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer;touch-action:manipulation}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.danger{color:var(--bad)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:env(safe-area-inset-top)}
+header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;padding:8px max(10px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:var(--bg);border-top:1px solid var(--line);z-index:10}
+#bar button{min-height:56px;min-width:56px;flex:none}
+#bar #add{flex:1;max-width:320px;font-size:1.1rem}
+#bar .arrow{font-size:1.8rem;line-height:1;padding:4px}
+.banner{margin:8px 0;padding:10px 12px;border-radius:12px;background:var(--warn-bg);border:2px solid var(--bad)}
+.banner p{margin:0 0 8px}.banner p:last-child{margin:0}
+.banner button{margin:0 6px 6px 0}
+#saveBanner{position:sticky;top:env(safe-area-inset-top);z-index:5}
+.totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 4px}
+.totals div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 4px;text-align:center}
+.totals span{display:block;font-size:.8rem;color:var(--soft)}
+.totals b{display:block;font-size:clamp(.78rem,3.5vw,1.35rem);letter-spacing:-.02em;overflow-wrap:anywhere}
+.totals .neg{border:2px solid var(--bad)}.totals .neg b,.totals .neg span{color:var(--bad)}
+.owed{text-align:center;color:var(--soft);font-size:.9rem;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;touch-action:pan-y pinch-zoom}
+.dow{text-align:center;font-size:.75rem;color:var(--soft)}
+.day{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;min-width:0;min-height:64px;padding:2px;border-radius:8px;overflow:hidden}
+.day .num{font-size:.85rem;text-align:left;padding-left:2px}
+.day.today{border:3px solid var(--accent);padding:0}
+.day.today .num{font-weight:700;color:var(--accent)}
+.chip{display:block;border-radius:4px;font-size:.65rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:center;background:var(--bill-bg);color:var(--bill)}
+.chip.income{background:var(--inc-bg);color:var(--inc)}
+.chip.paid{opacity:.7}
+.chip .nm{display:none}
+.more{font-size:.65rem;color:var(--soft);text-align:center}
+@media (min-width:700px){.day{min-height:100px;padding:4px}.day.today{padding:2px}.chip{font-size:.8rem;text-align:left;padding:0 4px;text-overflow:ellipsis}.chip .nm{display:inline}.more{font-size:.8rem}}
+h2{font-size:1.05rem;margin:18px 0 8px}
+.list{list-style:none;margin:0;padding:0}
+.row{display:flex;align-items:stretch;gap:6px;margin-bottom:6px}
+.row .item{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;padding:8px}
+.item .when{font-weight:700;min-width:2.2em;text-align:center}
+.item .what{flex:1;min-width:0;overflow-wrap:anywhere}
+.item small{display:block;color:var(--soft)}
+.item .amt{font-weight:600;white-space:nowrap;color:var(--bill)}
+.item .amt.income{color:var(--inc)}
+.check{display:flex;flex-direction:column;align-items:center;justify-content:center;width:76px;flex:none;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:.75rem;cursor:pointer;padding:4px 0}
+.check input{width:28px;height:28px;margin:0;accent-color:var(--accent)}
+.row.done .item .what{text-decoration:line-through;color:var(--soft)}
+.row.skipped{opacity:.55}
+.empty{background:var(--card);border:2px dashed var(--line);border-radius:14px;padding:18px;text-align:center}
+footer{margin-top:20px;text-align:center;color:var(--soft);font-size:.9rem}
+footer button{margin:0 4px 8px;color:var(--ink)}
+#toast{position:fixed;z-index:11;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:480px;margin:auto;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;text-align:center}
+dialog{width:min(480px,100% - 16px);max-height:92vh;overflow:auto;border:1px solid var(--line);border-radius:18px;padding:16px;background:var(--card);color:var(--ink);overflow-wrap:anywhere}
+dialog::backdrop{background:#0008}
+dialog h2{margin:0 0 10px}
+.field{display:block;margin:10px 0}
+.field input,.field select{display:block;width:100%;min-height:48px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.toggle{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.toggle label{position:relative}
+.toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.toggle span{display:block;min-height:48px;padding:12px;text-align:center;border:2px solid var(--line);border-radius:12px;cursor:pointer}
+.toggle input:checked+span{border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:700}
+.toggle input:focus-visible+span{outline:3px solid var(--ink)}
+.repeat{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;margin:12px 0;border:2px solid var(--accent);border-radius:12px;font-weight:600;cursor:pointer}
+.repeat input{width:30px;height:30px;flex:none;accent-color:var(--accent)}
+.error{color:var(--bad);font-weight:600;margin:8px 0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
+.stack{display:flex;flex-direction:column;gap:8px}
+.field input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;text-align:left}
+.field input[type=date]::-webkit-date-and-time-value{text-align:left}
+/* Phone: the sheet sits on the bottom of the visible screen, so it stays above the keyboard. */
+@media (max-width:699px),(max-height:500px){
+ dialog{--pad-b:calc(16px + env(safe-area-inset-bottom));top:var(--vv-top,0px);bottom:calc(100% - var(--vv-bottom,100%));margin:auto auto 0;height:fit-content;width:min(480px,100%);max-width:100%;max-height:calc(var(--vv-height,100%) - env(safe-area-inset-top) - 8px);border-radius:18px 18px 0 0;padding-bottom:var(--pad-b);scroll-padding-bottom:90px}
+ dialog.kb{--pad-b:10px}
+ dialog .actions{position:sticky;bottom:calc(-1 * var(--pad-b));margin-bottom:calc(-1 * var(--pad-b));padding:10px 0 var(--pad-b);background:var(--card)}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title" aria-live="polite"></h1>
+  </header>
+  <div class="banner" id="installBanner" hidden>
+    <p><b>Add this to your Home Screen first.</b> Tap Share, then "Add to Home Screen", and enter your budget only from the new icon. What you enter here in the browser does not show up there.</p>
+    <button type="button" id="installDismiss">Dismiss</button>
+  </div>
+  <div class="banner" id="lockBanner" role="alert" hidden>
+    <p><b>Your saved budget could not be read.</b> It has been left exactly as it was, and nothing new will be saved over it.</p>
+    <button id="rawDownload">Download the unreadable data</button>
+    <button id="lockRestore">Restore backup</button>
+    <button id="startOver" class="danger">Start over</button>
+  </div>
+  <div class="banner" id="saveBanner" role="alert" hidden><p><b>Changes are NOT being saved on this device.</b> Storage may be blocked, full, or in private mode. Use "Save backup" before you close this page.</p></div>
+  <section class="totals">
+    <div><span>Income</span><b id="tIncome"></b></div>
+    <div><span>Bills</span><b id="tBills"></b></div>
+    <div id="leftBox"><span id="leftLabel">Left</span><b id="tLeft"></b></div>
+  </section>
+  <p class="owed" id="owed"></p>
+  <div class="grid" id="calendar"></div>
+  <h2 id="listTitle">This month</h2>
+  <div id="list"></div>
+  <footer>
+    <button id="backup">Save backup</button>
+    <button id="restore">Restore backup</button>
+    <div id="lastBackup"></div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </footer>
+</main>
+<nav id="bar" aria-label="Month and add">
+  <button type="button" class="arrow" id="prev" aria-label="Previous month">&#8249;</button>
+  <button type="button" id="today">Today</button>
+  <button type="button" class="primary" id="add">+ Add</button>
+  <button type="button" class="arrow" id="next" aria-label="Next month">&#8250;</button>
+</nav>
+<div id="toast" role="status" hidden></div>
+<dialog id="sheet"></dialog>
+
+<script id="logic">
+(function () {
+  "use strict";
+  const MAX_CENTS = 1e11, MIN_YEAR = 1900, MAX_YEAR = 2200;
+  const FIELDS = ["name", "cents", "type", "day"];
+  const pad = (n, w = 2) => String(n).padStart(w, "0");
+  const copy = (v) => JSON.parse(JSON.stringify(v));
+
+  /* Dates are plain local calendar values: "YYYY-MM-DD" and "YYYY-MM", month 1..12. */
+  const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
+  const ymOf = (y, m) => pad(y, 4) + "-" + pad(m);
+  const splitYm = (ym) => ({ y: +ym.slice(0, 4), m: +ym.slice(5, 7) });
+  function addMonths(ym, n) {
+    const { y, m } = splitYm(ym), t = y * 12 + (m - 1) + n;
+    return ymOf(Math.floor(t / 12), (((t % 12) + 12) % 12) + 1);
+  }
+  function isYm(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}$/.test(s)) return false;
+    const { y, m } = splitYm(s);
+    return y >= MIN_YEAR && y <= MAX_YEAR && m >= 1 && m <= 12;
+  }
+  function parseDate(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s) || !isYm(s.slice(0, 7))) return null;
+    const { y, m } = splitYm(s), d = +s.slice(8);
+    return d >= 1 && d <= daysInMonth(y, m) ? { y, m, d } : null;
+  }
+  function dateInMonth(ym, day) {
+    const { y, m } = splitYm(ym);
+    return ym + "-" + pad(Math.min(day, daysInMonth(y, m)));
+  }
+  const localDate = (d) => ymOf(d.getFullYear(), d.getMonth() + 1) + "-" + pad(d.getDate());
+
+  /* Money */
+  function parseAmount(text) {
+    const s = String(text).trim().replace(/^\$\s*/, "");
+    const m = /^(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(s);
+    if (!m || !/\d/.test(s)) return null;
+    const cents = Number(m[1].replace(/,/g, "") || 0) * 100 + Number((m[2] || "").padEnd(2, "0"));
+    return cents > 0 && cents <= MAX_CENTS ? cents : null;
+  }
+  function formatMoney(cents) {
+    const a = Math.abs(cents);
+    return (cents < 0 ? "-$" : "$") + String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+$)/g, ",") + "." + pad(a % 100);
+  }
+  function shortMoney(cents) {
+    const d = cents / 100, trim = (n) => String(n < 10 ? Math.round(n * 10) / 10 : Math.round(n));
+    if (d >= 999500) return "$" + trim(d / 1e6) + "m";
+    if (d >= 999.5) return "$" + trim(d / 1000) + "k";
+    return "$" + Math.max(1, Math.round(d));
+  }
+
+  /* Occurrences and totals */
+  const startYm = (e) => e.start.slice(0, 7);
+  function inMonth(e, ym) {
+    if (!e.repeat) return startYm(e) === ym;
+    return ym >= startYm(e) && (e.end === null || ym <= e.end);
+  }
+  function occurrences(entries, ym) {
+    const out = [];
+    for (const e of entries) {
+      if (!inMonth(e, ym)) continue;
+      const v = Object.assign({}, e, e.repeat ? e.over[ym] : null);
+      const date = e.repeat ? dateInMonth(ym, v.day) : e.start;
+      out.push({
+        id: e.id, groupId: e.groupId, type: v.type, name: v.name, cents: v.cents, repeat: e.repeat,
+        ym, date, day: +date.slice(8), setDay: v.day, paid: e.paid[ym] === true, skipped: e.skip[ym] === true,
+      });
+    }
+    return out.sort((a, b) => a.day - b.day || (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "income" ? -1 : 1));
+  }
+  function totals(occs) {
+    const t = { income: 0, bills: 0, left: 0, toPay: 0, toReceive: 0 };
+    for (const o of occs) {
+      if (o.skipped) continue;
+      if (o.type === "income") { t.income += o.cents; if (!o.paid) t.toReceive += o.cents; }
+      else { t.bills += o.cents; if (!o.paid) t.toPay += o.cents; }
+    }
+    t.left = t.income - t.bills;
+    return t;
+  }
+
+  /* Changes. Every function returns a new list and leaves its input alone.
+     Each throws Error("missing") if the target item is no longer there. */
+  function find(list, id, ym) {
+    const e = list.find((x) => x.id === id);
+    if (!e || (ym && !inMonth(e, ym))) throw new Error("missing");
+    return e;
+  }
+  function addEntry(entries, item, id) {
+    const d = parseDate(item.date);
+    if (!d) throw new Error("bad date");
+    return copy(entries).concat({
+      id, groupId: id, type: item.type, name: item.name, cents: item.cents, repeat: !!item.repeat,
+      start: item.date, day: d.d, end: null, skip: {}, over: {}, paid: {},
+    });
+  }
+  function changedFields(before, after) {
+    const out = {};
+    for (const k of Object.keys(after)) if (after[k] !== before[k]) out[k] = after[k];
+    return out;
+  }
+  /* One-time item. changes: any of {type,name,cents,date,repeat} */
+  function editOneTime(entries, id, changes) {
+    const list = copy(entries), e = find(list, id);
+    if (e.repeat) throw new Error("missing");
+    for (const k of ["type", "name", "cents"]) if (k in changes) e[k] = changes[k];
+    if ("date" in changes) {
+      const d = parseDate(changes.date);
+      if (!d) throw new Error("bad date");
+      const from = startYm(e), to = changes.date.slice(0, 7);
+      if (from !== to && e.paid[from]) { e.paid[to] = true; delete e.paid[from]; }
+      e.start = changes.date;
+      e.day = d.d;
+    }
+    if (changes.repeat) e.repeat = true;
+    return list;
+  }
+  function applyBase(part, changes) {
+    for (const k of FIELDS) if (k in changes) part[k] = changes[k];
+    if ("day" in changes) part.start = dateInMonth(startYm(part), part.day);
+  }
+  function stripOverrides(part, changes) {
+    for (const ym of Object.keys(part.over)) {
+      for (const k of Object.keys(changes)) delete part.over[ym][k];
+      if (!Object.keys(part.over[ym]).length) delete part.over[ym];
+    }
+  }
+  /* Repeating item, seen in month ym. changes: only the changed {name,cents,type,day}.
+     scope: "one" | "future" | "all". newId is used if "future" has to split. */
+  function editSeries(entries, id, ym, changes, scope, newId) {
+    const list = copy(entries);
+    let part = find(list, id, ym);
+    if (!part.repeat) throw new Error("missing");
+    if (!Object.keys(changes).length) return list;
+    if (scope === "one") {
+      const o = Object.assign({}, part.over[ym]);
+      for (const k of FIELDS) if (k in changes) o[k] = changes[k];
+      part.over[ym] = o;
+      return list;
+    }
+    let targets = list.filter((e) => e.groupId === part.groupId);
+    if (scope === "future") {
+      const later = targets.filter((e) => e !== part && startYm(e) > ym);
+      if (startYm(part) !== ym) {
+        const next = copy(part);
+        next.id = newId;
+        next.start = dateInMonth(ym, part.day);
+        for (const map of ["paid", "skip", "over"]) {
+          for (const key of Object.keys(part[map])) {
+            if (key >= ym) delete part[map][key];
+            else delete next[map][key];
+          }
+        }
+        part.end = addMonths(ym, -1);
+        list.push(next);
+        part = next;
+      }
+      targets = [part].concat(later);
+    } else if (scope !== "all") throw new Error("bad scope");
+    for (const e of targets) { applyBase(e, changes); stripOverrides(e, changes); }
+    return list;
+  }
+  /* scope: "one" (skip month) | "future" (stop) | "all". One-time items are simply removed. */
+  function deleteEntry(entries, id, ym, scope) {
+    const list = copy(entries), e = find(list, id);
+    if (!e.repeat) return list.filter((x) => x.id !== id);
+    if (scope === "all") return list.filter((x) => x.groupId !== e.groupId);
+    find(list, id, ym);
+    if (scope === "one") { e.skip[ym] = true; return list; }
+    if (scope !== "future") throw new Error("bad scope");
+    return list.filter((x) => {
+      if (x.groupId !== e.groupId) return true;
+      if (startYm(x) >= ym) return false;
+      if (x.end === null || x.end >= ym) x.end = addMonths(ym, -1);
+      return true;
+    });
+  }
+  function restoreSkipped(entries, id, ym) {
+    const list = copy(entries);
+    delete find(list, id, ym).skip[ym];
+    return list;
+  }
+  function setPaid(entries, id, ym, paid) {
+    const list = copy(entries), e = find(list, id, ym);
+    if (paid) e.paid[ym] = true; else delete e.paid[ym];
+    return list;
+  }
+
+  /* Validation: builds fresh objects from known keys only. */
+  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const checks = {
+    name: (v) => typeof v === "string" && v.trim().length > 0 && v.length <= 200,
+    cents: (v) => Number.isInteger(v) && v > 0 && v <= MAX_CENTS,
+    type: (v) => v === "income" || v === "bill",
+    day: (v) => Number.isInteger(v) && v >= 1 && v <= 31,
+  };
+  const isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+  function monthMap(src, convert) {
+    if (!isObj(src)) return null;
+    const out = {};
+    for (const key of Object.keys(src)) {
+      const v = isYm(key) ? convert(src[key]) : null;
+      if (v === null) return null;
+      out[key] = v;
+    }
+    return out;
+  }
+  const flag = (v) => (v === true ? true : null);
+  function overrideFields(v) {
+    if (!isObj(v)) return null;
+    const out = {};
+    for (const k of FIELDS) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      if (!checks[k](v[k])) return null;
+      out[k] = v[k];
+    }
+    return out;
+  }
+  function cleanEntry(x) {
+    if (!isObj(x) || !isId(x.id) || !isId(x.groupId) || typeof x.repeat !== "boolean") return null;
+    if (!FIELDS.every((k) => checks[k](x[k])) || !parseDate(x.start)) return null;
+    if (x.end !== null && !(isYm(x.end) && x.end >= x.start.slice(0, 7))) return null;
+    const skip = monthMap(x.skip, flag), paid = monthMap(x.paid, flag), over = monthMap(x.over, overrideFields);
+    if (!skip || !paid || !over) return null;
+    return {
+      id: x.id, groupId: x.groupId, type: x.type, name: x.name, cents: x.cents, repeat: x.repeat, start: x.start,
+      day: x.repeat ? x.day : +x.start.slice(8), end: x.repeat ? x.end : null,
+      skip: x.repeat ? skip : {}, over: x.repeat ? over : {}, paid,
+    };
+  }
+  /* Parses stored text or a backup file: {ok:true, entries, lastBackup} or {ok:false, error}. */
+  function validateBackup(text) {
+    const fail = (error) => ({ ok: false, error });
+    let data;
+    try { data = JSON.parse(text); } catch (err) { return fail("This is not a readable backup file."); }
+    if (!isObj(data) || data.app !== "family-budget" || data.version !== 1 || !Array.isArray(data.entries))
+      return fail("This is not a Family Budget backup.");
+    const ids = new Set(), entries = [];
+    for (const raw of data.entries) {
+      const e = cleanEntry(raw);
+      if (!e || ids.has(e.id)) return fail("Item " + (entries.length + 1) + " in this file is damaged.");
+      ids.add(e.id);
+      entries.push(e);
+    }
+    return { ok: true, entries, lastBackup: parseDate(data.lastBackup) ? data.lastBackup : null };
+  }
+  const serialize = (entries, lastBackup) =>
+    JSON.stringify({ app: "family-budget", version: 1, lastBackup: lastBackup || null, entries });
+
+  /* A series split by "This month and after" is still one item to the user. */
+  const countItems = (entries) => new Set(entries.map((e) => e.groupId)).size;
+
+  globalThis.BudgetLogic = {
+    daysInMonth, ymOf, splitYm, addMonths, parseDate, dateInMonth, localDate,
+    parseAmount, formatMoney, shortMoney, occurrences, totals,
+    addEntry, changedFields, editOneTime, editSeries, deleteEntry, restoreSkipped, setPaid,
+    validateBackup, serialize, countItems,
+  };
+})();
+</script>
+
+<script id="ui">
+(function () {
+  "use strict";
+  const L = globalThis.BudgetLogic;
+  const KEY = "family-budget:v1", BAD_KEY = "family-budget:v1:unreadable";
+  const MONTHS = "January February March April May June July August September October November December".split(" ");
+  const $ = (id) => document.getElementById(id);
+  const sheet = $("sheet");
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let entries = [], lastBackup = null, lastRaw = null, locked = null, rawKept = false;
+  let shown = L.localDate(new Date()).slice(0, 7);
+  let openedAt = 0, closedAt = 0, refreshSheet = null, backStack = [], lockOffer = null, toastTimer = 0;
+
+  /* h("button", {class:"x", onclick:fn}, "text", child) - text is always added as text, never HTML */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === "class") el.className = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k in el) el[k] = v;
+      else el.setAttribute(k, v);
+    }
+    el.append(...kids.filter((c) => c !== null && c !== false && c !== undefined));
+    return el;
+  }
+  const button = (label, onclick, cls) => h("button", { type: "button", class: cls || "", onclick }, label);
+  const newId = () => "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+  const monthName = (ym) => MONTHS[L.splitYm(ym).m - 1] + " " + L.splitYm(ym).y;
+  const longDate = (d) => MONTHS[+d.slice(5, 7) - 1] + " " + +d.slice(8) + ", " + d.slice(0, 4);
+  function toast(text) {
+    $("toast").textContent = text;
+    $("toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => ($("toast").hidden = true), 4000);
+  }
+
+  /* Storage */
+  const saveFailed = (failed) => ($("saveBanner").hidden = !failed);
+  function readRaw() {
+    try { return { ok: true, raw: localStorage.getItem(KEY) }; }
+    catch (err) { saveFailed(true); return { ok: false }; }
+  }
+  function keepUnreadable(raw) {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key.startsWith(BAD_KEY) && localStorage.getItem(key) === raw) return true;
+      }
+      localStorage.setItem(localStorage.getItem(BAD_KEY) === null ? BAD_KEY : BAD_KEY + ":" + Date.now(), raw);
+      return true;
+    } catch (err) { return false; }
+  }
+  function load() {
+    const r = readRaw();
+    if (!r.ok) return;
+    lastRaw = r.raw;
+    locked = null;
+    if (r.raw === null) { entries = []; lastBackup = null; return; }
+    const result = L.validateBackup(r.raw);
+    if (result.ok) { entries = result.entries; lastBackup = result.lastBackup; }
+    else { entries = []; lastBackup = null; locked = r.raw; rawKept = keepUnreadable(r.raw); }
+  }
+  /* Reload if another tab wrote since we last read, so a stale copy is never saved. */
+  function sync() {
+    const r = readRaw();
+    if (r.ok && r.raw !== lastRaw) load();
+  }
+  function persist() {
+    if (locked !== null) return false;
+    const raw = L.serialize(entries, lastBackup);
+    try { localStorage.setItem(KEY, raw); lastRaw = raw; saveFailed(false); return true; }
+    catch (err) { saveFailed(true); return false; }
+  }
+  function mutate(change) {
+    sync();
+    let ok = false;
+    if (locked === null) {
+      try { entries = change(entries); ok = true; persist(); }
+      catch (err) { toast("That item was changed somewhere else. Please try again."); }
+    }
+    render();
+    return ok;
+  }
+
+  /* Screen */
+  function render() {
+    if (lockOffer !== null && lockOffer !== locked) {
+      closeSheet();
+      toast(locked === null ? "Your budget can be read again, so nothing was erased." : "The saved data changed, so nothing was erased.");
+    }
+    const today = L.localDate(new Date()), { y, m } = L.splitYm(shown);
+    const all = L.occurrences(entries, shown), live = all.filter((o) => !o.skipped), t = L.totals(all);
+    $("title").textContent = monthName(shown);
+    $("tIncome").textContent = L.formatMoney(t.income);
+    $("tBills").textContent = L.formatMoney(t.bills);
+    $("tLeft").textContent = L.formatMoney(t.left);
+    $("leftBox").className = t.left < 0 ? "neg" : "";
+    $("leftLabel").textContent = t.left < 0 ? "Short" : "Left";
+    $("owed").textContent = "Still to pay " + L.formatMoney(t.toPay) + " \u00b7 still to receive " + L.formatMoney(t.toReceive);
+
+    const cells = "Sun Mon Tue Wed Thu Fri Sat".split(" ").map((d) => h("div", { class: "dow" }, d));
+    for (let i = new Date(y, m - 1, 1).getDay(); i > 0; i--) cells.push(h("div"));
+    for (let d = 1; d <= L.daysInMonth(y, m); d++) {
+      const date = L.dateInMonth(shown, d), items = live.filter((o) => o.day === d);
+      const max = items.length > 3 ? 2 : 3;
+      cells.push(h("button", {
+        type: "button", class: "day" + (date === today ? " today" : ""), onclick: () => openDay(date),
+        "aria-label": longDate(date) + (date === today ? ", today" : "") + ", " + items.length + " items",
+      },
+        h("span", { class: "num" }, String(d)),
+        ...items.slice(0, max).map((o) => h("span", { class: "chip " + o.type + (o.paid ? " paid" : "") },
+          (o.paid ? "\u2713" : o.type === "income" ? "+" : ""), L.shortMoney(o.cents), h("span", { class: "nm" }, " " + o.name))),
+        items.length > max && h("span", { class: "more" }, "+" + (items.length - max))));
+    }
+    $("calendar").replaceChildren(...cells);
+
+    const focused = document.activeElement && document.activeElement.dataset.key;
+    $("listTitle").textContent = monthName(shown) + " items";
+    $("list").replaceChildren(all.length
+      ? h("ul", { class: "list" }, ...all.map(row))
+      : h("div", { class: "empty" },
+        h("p", null, entries.length ? "Nothing in this month." : "Welcome! Your budget is empty."),
+        h("p", null, "Tap a day on the calendar, or the + Add button, to enter your first bill or income. Tick \"Repeats every month\" for things like rent or a paycheck.")));
+    $("lockBanner").hidden = locked === null;
+    $("backup").disabled = locked !== null;
+    $("lastBackup").textContent = "Last backup: " + (lastBackup ? longDate(lastBackup) : "never");
+    if (refreshSheet) refreshSheet();
+    if (focused) { const el = (sheet.open ? sheet : $("list")).querySelector('[data-key="' + focused + '"]'); if (el) el.focus(); }
+  }
+
+  function row(o) {
+    const main = h("button", { type: "button", class: "item", onclick: () => (o.skipped ? openSkipped(o) : openForm(o)) },
+      h("span", { class: "when" }, String(o.day)),
+      h("span", { class: "what" }, o.name, h("small", null,
+        (o.type === "income" ? "Income" : "Bill") + (o.repeat ? " \u00b7 \u21bb monthly" : "") + (o.skipped ? " \u00b7 skipped this month" : ""))),
+      h("span", { class: "amt " + o.type }, (o.type === "income" ? "+" : "") + L.formatMoney(o.cents)));
+    if (o.skipped) {
+      return h("li", { class: "row skipped" }, main, button("Restore", () => mutate((list) => L.restoreSkipped(list, o.id, o.ym))));
+    }
+    const box = h("input", {
+      type: "checkbox", checked: o.paid,
+      onchange: (ev) => { const on = ev.target.checked; mutate((list) => L.setPaid(list, o.id, o.ym, on)); },
+    });
+    box.dataset.key = o.id;
+    box.setAttribute("aria-label", (o.type === "income" ? "Received: " : "Paid: ") + o.name);
+    return h("li", { class: "row" + (o.paid ? " done" : "") },
+      h("label", { class: "check" }, box, o.type === "income" ? "Received" : "Paid"), main);
+  }
+
+  /* Sheets */
+  function show(node, refresh) {
+    refreshSheet = refresh || null;
+    backStack = [];
+    lockOffer = null;
+    sheet.replaceChildren(node);
+    openedAt = Date.now();
+    if (!sheet.open) sheet.showModal();
+    sheet.scrollTop = 0;
+  }
+  function closeSheet() {
+    refreshSheet = lockOffer = null;
+    backStack = [];
+    if (sheet.open) closedAt = Date.now();
+    sheet.close();
+    sheet.replaceChildren();
+  }
+  function cancel() {
+    if (backStack.length) { sheet.replaceChildren(backStack.pop()); openedAt = Date.now(); }
+    else closeSheet();
+  }
+  /* In-page question. choices: [label, action, class]. Cancel returns to what was showing. */
+  function ask(title, message, choices) {
+    const stack = sheet.open ? backStack.concat(sheet.firstChild) : [];
+    show(h("div", null, h("h2", null, title), message && h("p", null, message),
+      h("div", { class: "stack" },
+        ...choices.map(([label, action, cls]) => button(label, action, cls)),
+        button("Cancel", cancel))));
+    backStack = stack;
+  }
+
+  function openDay(date) {
+    const build = () => {
+      const items = L.occurrences(entries, date.slice(0, 7)).filter((o) => o.day === +date.slice(8));
+      return h("div", null, h("h2", null, longDate(date)),
+        items.length ? h("ul", { class: "list" }, ...items.map(row)) : h("p", null, "Nothing on this day yet."),
+        h("div", { class: "actions" }, button("Cancel", closeSheet), button("+ Add", () => openForm(null, date), "primary")));
+    };
+    show(build(), () => sheet.replaceChildren(build()));
+  }
+
+  function askDeleteAll(name, action) {
+    ask("Delete every month?", "This removes " + name + " from all months, including past ones.",
+      [["Yes, delete every month", action, "danger"]]);
+  }
+  function openSkipped(o) {
+    const apply = (change) => () => { closeSheet(); mutate(change); };
+    const remove = (scope) => apply((list) => L.deleteEntry(list, o.id, o.ym, scope));
+    ask(o.name, "Skipped in " + monthName(o.ym) + ".", [
+      ["Restore this month", apply((list) => L.restoreSkipped(list, o.id, o.ym)), "primary"],
+      ["Stop from this month on", remove("future")],
+      ["Delete every month", () => askDeleteAll(o.name, remove("all")), "danger"],
+    ]);
+  }
+
+  /* occ = null to add a new item, otherwise the occurrence being edited */
+  function openForm(occ, date) {
+    if (locked !== null) { toast("Fix the saved data first (see the warning at the top)."); return; }
+    const today = L.localDate(new Date());
+    const start = occ ? occ.date : date || (today.startsWith(shown) ? today : shown + "-01");
+    const series = !!(occ && occ.repeat);
+    const radio = (value, label) => h("label", null,
+      h("input", { type: "radio", name: "type", value, checked: (occ ? occ.type : "bill") === value }), h("span", null, label));
+    const name = h("input", { name: "name", maxLength: 60, autocomplete: "off", value: occ ? occ.name : "" });
+    const amount = h("input", { name: "amount", inputMode: "decimal", autocomplete: "off", value: occ ? L.formatMoney(occ.cents).slice(1) : "" });
+    const when = series
+      ? h("select", { name: "day" }, ...Array.from({ length: 31 }, (_, i) => h("option", { value: String(i + 1) }, String(i + 1))))
+      : h("input", { type: "date", name: "date", value: start, min: "1900-01-01", max: "2200-12-31" });
+    if (series) when.value = String(occ.setDay);
+    const repeat = h("input", { type: "checkbox" });
+    const error = h("p", { class: "error", role: "alert", hidden: true });
+    let done = false;
+
+    function fail(text, input) {
+      error.textContent = text;
+      error.hidden = false;
+      input.focus();
+    }
+    function finish(change) {
+      if (done) return;
+      done = true;
+      closeSheet();
+      mutate(change);
+    }
+    function submit(ev) {
+      ev.preventDefault();
+      if (done) return;
+      const value = { type: form.querySelector("input[name=type]:checked").value, name: name.value.trim(), cents: L.parseAmount(amount.value) };
+      if (!value.name) return fail("Please enter a name.", name);
+      if (value.cents === null) return fail("Please enter an amount above zero, like 45 or 1,234.56.", amount);
+      if (series) {
+        value.day = +when.value;
+        const changes = L.changedFields({ type: occ.type, name: occ.name, cents: occ.cents, day: occ.setDay }, value);
+        if (!Object.keys(changes).length) return closeSheet();
+        const apply = (scope) => () => finish((list) => L.editSeries(list, occ.id, occ.ym, changes, scope, newId()));
+        return ask("Change which months?", "This item repeats every month.", [
+          ["Just this month", apply("one"), "primary"],
+          ["This month and after", apply("future")],
+          ["Every month", apply("all")],
+        ]);
+      }
+      value.date = when.value;
+      if (!L.parseDate(value.date)) return fail("Please pick a date.", when);
+      value.repeat = repeat.checked;
+      shown = value.date.slice(0, 7);
+      if (!occ) return finish((list) => L.addEntry(list, value, newId()));
+      const changes = L.changedFields({ type: occ.type, name: occ.name, cents: occ.cents, date: occ.date, repeat: false }, value);
+      finish((list) => L.editOneTime(list, occ.id, changes));
+    }
+
+    function remove() {
+      const apply = (scope) => () => finish((list) => L.deleteEntry(list, occ.id, occ.ym, scope));
+      if (!series) return ask("Delete this item?", occ.name, [["Delete", apply(), "danger"]]);
+      ask("Delete which months?", occ.name + " repeats every month.", [
+        ["Skip just this month", apply("one"), "primary"],
+        ["Stop from this month on", apply("future")],
+        ["Delete every month", () => askDeleteAll(occ.name, apply("all")), "danger"],
+      ]);
+    }
+
+    const form = h("form", { onsubmit: submit, noValidate: true },
+      h("h2", null, occ ? "Edit item" : "Add item"),
+      h("div", { class: "toggle" }, radio("bill", "Bill"), radio("income", "Income")),
+      h("label", { class: "field" }, "Name", name),
+      h("label", { class: "field" }, "Amount ($)", amount),
+      h("label", { class: "field" }, series ? "Day of the month" : "Date", when),
+      series
+        ? h("p", null, "\u21bb Repeats every month. Editing from " + monthName(occ.ym) + ".")
+        : h("label", { class: "repeat" }, repeat, "Repeats every month on this date"),
+      error,
+      h("div", { class: "actions" },
+        occ && button("Delete", remove, "danger"),
+        button("Cancel", closeSheet),
+        h("button", { type: "submit", class: "primary" }, "Save")));
+    show(form);
+    if (!occ) name.focus();
+  }
+
+  /* Backup and restore */
+  function download(text, filename) {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = h("a", { href: url, download: filename });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  function markBackedUp() {
+    sync();
+    lastBackup = L.localDate(new Date());
+    persist();
+    render();
+  }
+  async function saveBackup() {
+    sync();
+    if (locked !== null) return render();
+    const filename = "family-budget-backup-" + L.localDate(new Date()) + ".json";
+    const text = L.serialize(entries, L.localDate(new Date()));
+    if (navigator.share && navigator.canShare && matchMedia("(pointer: coarse)").matches) {
+      const file = new File([text], filename, { type: "application/json" });
+      if (navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); return markBackedUp(); }
+        catch (err) {
+          if (err.name === "AbortError") return;
+          if (isIOS) return toast("The backup was not saved. Please try again.");
+        }
+      }
+    }
+    download(text, filename);
+    markBackedUp();
+  }
+  /* Replaces everything, including unreadable data once a copy of it is safe. */
+  function replaceAll(next) {
+    closeSheet();
+    sync();
+    if (locked !== null) {
+      if (!rawKept) return toast("Please download the unreadable data first.");
+      locked = null;
+    }
+    entries = next;
+    const saved = persist();
+    render();
+    toast(saved ? "Done." : "NOT saved on this device. See the warning at the top.");
+  }
+  async function pickedFile(ev) {
+    const file = ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    let result;
+    try { result = file.size > 5e6 ? { ok: false, error: "That file is too big to be a budget backup." } : L.validateBackup(await file.text()); }
+    catch (err) { result = { ok: false, error: "The file could not be opened." }; }
+    if (!result.ok) return ask("Nothing was changed", result.error, []);
+    const n = L.countItems(result.entries);
+    ask("Restore this backup?", "It holds " + n + (n === 1 ? " item" : " items") + ". It will replace everything that is here now.",
+      [["Replace with this backup", () => replaceAll(result.entries), "danger"]]);
+  }
+
+  /* Wiring */
+  function go(ym) {
+    if (ym >= "1900-01" && ym <= "2200-12") { shown = ym; render(); }
+  }
+  $("prev").onclick = () => go(L.addMonths(shown, -1));
+  $("next").onclick = () => go(L.addMonths(shown, 1));
+  $("today").onclick = () => go(L.localDate(new Date()).slice(0, 7));
+  $("add").onclick = () => openForm(null);
+  $("backup").onclick = saveBackup;
+  $("restore").onclick = $("lockRestore").onclick = () => $("file").click();
+  $("file").onchange = pickedFile;
+  $("rawDownload").onclick = () => {
+    download(locked, "family-budget-unreadable-" + L.localDate(new Date()) + ".txt");
+    rawKept = true;
+  };
+  $("startOver").onclick = () => {
+    const offered = locked;
+    ask("Start over with an empty budget?", "Download the unreadable data first if you may want it.",
+      [["Start over", () => { sync(); if (locked === offered) replaceAll([]); else render(); }, "danger"]]);
+    lockOffer = offered;
+  };
+
+  /* A fast second tap must not press something in the sheet that just opened,
+     or on the page under the sheet that just closed. */
+  document.addEventListener("click", (ev) => {
+    if (ev.detail > 0 && !sheet.open && Date.now() - closedAt < 400) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+  /* The backdrop closes the sheet only if the press started there too (not a text selection dragged out). */
+  const onBackdrop = (ev) => {
+    const r = sheet.getBoundingClientRect();
+    return ev.target === sheet && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom);
+  };
+  let pressedBackdrop = false;
+  sheet.addEventListener("pointerdown", (ev) => { pressedBackdrop = onBackdrop(ev); }, true);
+  sheet.addEventListener("click", (ev) => {
+    if (ev.detail > 0 && Date.now() - openedAt < 300) { ev.preventDefault(); ev.stopPropagation(); }
+    else if (pressedBackdrop && onBackdrop(ev)) cancel();
+    pressedBackdrop = false;
+  }, true);
+  sheet.addEventListener("cancel", (ev) => { ev.preventDefault(); cancel(); });
+  sheet.addEventListener("close", () => { if (!sheet.open) { refreshSheet = lockOffer = null; backStack = []; } });
+  window.addEventListener("storage", (ev) => { if (ev.key === KEY || ev.key === null) { sync(); render(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); render(); } });
+
+  /* Swipe the calendar sideways to change month; up and down still scrolls. */
+  let swipe = null;
+  $("calendar").addEventListener("touchstart", (ev) => {
+    swipe = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+  }, { passive: true });
+  $("calendar").addEventListener("touchcancel", () => { swipe = null; });
+  $("calendar").addEventListener("touchend", (ev) => {
+    if (!swipe || ev.touches.length) return;
+    const dx = ev.changedTouches[0].clientX - swipe.x, dy = ev.changedTouches[0].clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    if (ev.cancelable) ev.preventDefault();
+    go(L.addMonths(shown, dx < 0 ? 1 : -1));
+  });
+
+  /* The iPhone keyboard covers the page without resizing it: follow the visible area. */
+  const vv = window.visualViewport;
+  function fitSheet() {
+    if (!vv || vv.scale > 1.01) return;
+    sheet.style.setProperty("--vv-top", vv.offsetTop + "px");
+    sheet.style.setProperty("--vv-bottom", vv.offsetTop + vv.height + "px");
+    sheet.style.setProperty("--vv-height", vv.height + "px");
+    sheet.classList.toggle("kb", window.innerHeight - vv.height > 150);
+    const el = document.activeElement;
+    if (sheet.open && el && sheet.contains(el) && el.matches("input,select")) el.scrollIntoView({ block: "nearest" });
+  }
+  if (vv) {
+    vv.addEventListener("resize", fitSheet);
+    vv.addEventListener("scroll", fitSheet);
+    fitSheet();
+  }
+
+  /* In an iPhone browser tab the data is separate from the Home Screen app's data. */
+  const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const web = location.protocol === "https:" || location.protocol === "http:";
+  const DISMISSED = KEY + ":install-dismissed";
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem(DISMISSED) === "1"; } catch (err) { /* show it */ }
+  $("installBanner").hidden = !(isIOS && web && !standalone && !dismissed);
+  $("installDismiss").onclick = () => {
+    $("installBanner").hidden = true;
+    try { sessionStorage.setItem(DISMISSED, "1"); } catch (err) { /* it will show again */ }
+  };
+  if (isIOS) $("file").removeAttribute("accept"); /* Files can grey out .json otherwise */
+
+  /* Offline copy: only in the published site, which has a manifest and sw.js beside it. */
+  const secure = location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname);
+  if (web && secure && "serviceWorker" in navigator && document.querySelector('link[rel="manifest"]')) {
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  }
+
+  try { localStorage.setItem(KEY + ":probe", "1"); localStorage.removeItem(KEY + ":probe"); }
+  catch (err) { saveFailed(true); }
+  load();
+  render();
+})();
+</script>
+</body>
+</html>

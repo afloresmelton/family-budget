@@ -85,7 +85,14 @@ header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
 .more{font-size:.65rem;color:var(--soft);text-align:center}
 .bal{margin-top:auto;font-size:.65rem;line-height:1.4;text-align:center;white-space:nowrap;overflow:hidden;color:var(--soft)}
 .bal.neg{color:var(--bad);font-weight:700}
-@media (min-width:700px){.day{min-height:100px;padding:4px}.day.today{padding:2px}.chip{font-size:.8rem;text-align:left;padding:0 4px;text-overflow:ellipsis}.chip .nm{display:inline}.more,.bal{font-size:.8rem}}
+/* Month-end moves: the same solid color on the day, the key under the calendar and the card, in every theme */
+.to-save{--move:#1d5fbf}.from-save{--move:#7a3ea3}
+.day.to-save:not(.today),.day.from-save:not(.today){border:2px solid var(--move);padding:1px}
+.move{display:block;border-radius:4px;background:var(--move);color:#fff;font-size:.65rem;font-weight:700;line-height:1.5;text-align:center;white-space:nowrap;overflow:hidden}
+b.move{display:inline-block;padding:0 6px;font-size:1em;white-space:normal}
+#moveKey{flex-wrap:wrap}
+#moveKey i{width:12px;height:12px;border-radius:3px;background:var(--move)}
+@media (min-width:700px){.day{min-height:100px;padding:4px}.day.today{padding:2px}.chip{font-size:.8rem;text-align:left;padding:0 4px;text-overflow:ellipsis}.chip .nm{display:inline}.more,.bal,.day .move{font-size:.8rem}}
 .cash{margin:0 0 10px;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
 .cash h2{margin:0}
 .cash p{margin:4px 0}
@@ -238,6 +245,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   <p class="owed" id="owed"></p>
   <section class="cash" id="cash" aria-label="Cash flow" hidden></section>
   <div class="grid" id="calendar"></div>
+  <div class="legend" id="moveKey" hidden><span class="to-save"><i></i>&rarr; Move to savings</span><span class="from-save"><i></i>&larr; Take from savings</span></div>
   <div class="legend" id="legend" hidden><span><i class="mark income"></i>Income day</span><span><i class="mark bill"></i>Bill day</span></div>
   <div id="year" hidden></div>
   <h2 id="listTitle">This month</h2>
@@ -955,18 +963,22 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     for (let d = 1; d <= L.daysInMonth(y, m); d++) {
       const date = L.dateInMonth(shown, d), items = live.filter((o) => o.day === d);
       const max = items.length > 3 ? 2 : 3, cashDay = days[date];
+      const move = (cashDay && cashDay.move) || 0, moveClass = move > 0 ? " to-save" : move < 0 ? " from-save" : "";
       cells.push(h("button", {
-        type: "button", class: "day" + (date === today ? " today" : ""), onclick: () => openDay(date),
+        type: "button", class: "day" + (date === today ? " today" : "") + moveClass, onclick: () => openDay(date),
         "aria-label": longDate(date) + (date === today ? ", today" : "") + ", " + items.length + " items" +
-          (cashDay ? ", expected checking " + L.formatMoney(cashDay.checking) : ""),
+          (cashDay ? ", expected checking " + L.formatMoney(cashDay.checking) : "") +
+          (move ? ", move " + L.formatMoney(Math.abs(move)) + (move > 0 ? " to savings" : " from savings") : ""),
       },
         h("span", { class: "num" }, String(d)),
         ...items.slice(0, max).map((o) => h("span", { class: "chip " + o.type + (o.paid ? " paid" : "") },
           (o.paid ? "\u2713" : o.type === "income" ? "+" : ""), L.shortMoney(o.cents), h("span", { class: "nm" }, " " + o.name))),
         items.length > max && h("span", { class: "more" }, "+" + (items.length - max)),
+        move !== 0 && h("span", { class: "move" }, (move > 0 ? "\u2192" : "\u2190") + L.shortMoney(Math.abs(move))),
         cashDay && h("span", { class: "bal" + (cashDay.checking < 0 ? " neg" : "") }, L.shortBalance(cashDay.checking))));
     }
     $("calendar").replaceChildren(...cells);
+    $("moveKey").hidden = yearly || locked !== null || !cash;
 
     const focused = document.activeElement && document.activeElement.dataset.key;
     $("cash").replaceChildren(...(locked !== null ? [] : cash ? cashCard(days, today) : cashOffer()));
@@ -1310,7 +1322,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       h("p", null, "Lowest checking: ",
         h("b", { class: month.low < 0 ? "neg-text" : "" }, L.formatMoney(month.low)), " on " + shortDate(month.lowDate)),
       h("p", null, "Month end, " + shortDate(month.endDate) + ": ",
-        h("b", { class: tooShort(month.end) ? "neg-text" : "" }, moveText(month.endDate, month.end))),
+        h("b", { class: month.end.move > 0 ? "move to-save" : month.end.move < 0 ? "move from-save" : tooShort(month.end) ? "neg-text" : "" }, moveText(month.endDate, month.end))),
       h("small", null, "Estimates only. You make any move at your bank."));
     else if (now || shown <= lastYm) out.push(h("p", null, shown < first.slice(0, 7)
       ? "No balance for " + monthName(shown) + ". Cash flow starts on " + longDate(first) + "."

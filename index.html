@@ -42,6 +42,7 @@ header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
 .totals .neg{border:2px solid var(--bad)}.totals .neg b,.totals .neg span{color:var(--bad)}
 .owed{text-align:center;color:var(--soft);font-size:.9rem;margin:0 0 8px}
 .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;touch-action:pan-y pinch-zoom}
+.grid.zoomed{touch-action:auto}
 .dow{text-align:center;font-size:.75rem;color:var(--soft)}
 .day{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;min-width:0;min-height:64px;padding:2px;border-radius:8px;overflow:hidden}
 .day .num{font-size:.85rem;text-align:left;padding-left:2px}
@@ -83,7 +84,7 @@ dialog h2{margin:0 0 10px}
 .toggle input:focus-visible+span{outline:3px solid var(--ink)}
 .repeat{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;margin:12px 0;border:2px solid var(--accent);border-radius:12px;font-weight:600;cursor:pointer}
 .repeat input{width:30px;height:30px;flex:none;accent-color:var(--accent)}
-.error{color:var(--bad);font-weight:600;margin:8px 0}
+.error{flex-basis:100%;color:var(--bad);font-weight:600;margin:0}
 .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
 .stack{display:flex;flex-direction:column;gap:8px}
 .field input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;text-align:left}
@@ -92,6 +93,8 @@ dialog h2{margin:0 0 10px}
 @media (max-width:699px),(max-height:500px){
  dialog{--pad-b:calc(16px + env(safe-area-inset-bottom));top:var(--vv-top,0px);bottom:calc(100% - var(--vv-bottom,100%));margin:auto auto 0;height:fit-content;width:min(480px,100%);max-width:100%;max-height:calc(var(--vv-height,100%) - env(safe-area-inset-top) - 8px);border-radius:18px 18px 0 0;padding-bottom:var(--pad-b);scroll-padding-bottom:90px}
  dialog.kb{--pad-b:10px}
+ dialog.kb form h2{display:none}
+ dialog.kb .field,dialog.kb .repeat{margin:6px 0}
  dialog .actions{position:sticky;bottom:calc(-1 * var(--pad-b));margin-bottom:calc(-1 * var(--pad-b));padding:10px 0 var(--pad-b);background:var(--card)}
 }
 </style>
@@ -604,7 +607,7 @@ dialog h2{margin:0 0 10px}
 
   /* occ = null to add a new item, otherwise the occurrence being edited */
   function openForm(occ, date) {
-    if (locked !== null) { toast("Fix the saved data first (see the warning at the top)."); return; }
+    if (locked !== null) { closeSheet(); toast("Fix the saved data first (see the warning at the top)."); return; }
     const today = L.localDate(new Date());
     const start = occ ? occ.date : date || (today.startsWith(shown) ? today : shown + "-01");
     const series = !!(occ && occ.repeat);
@@ -624,6 +627,7 @@ dialog h2{margin:0 0 10px}
       error.textContent = text;
       error.hidden = false;
       input.focus();
+      input.scrollIntoView({ block: "nearest" }); /* the row just grew */
     }
     function finish(change) {
       if (done) return;
@@ -672,12 +676,11 @@ dialog h2{margin:0 0 10px}
       h("div", { class: "toggle" }, radio("bill", "Bill"), radio("income", "Income")),
       h("label", { class: "field" }, "Name", name),
       h("label", { class: "field" }, "Amount ($)", amount),
+      !series && h("label", { class: "repeat" }, repeat, "Repeats every month"),
       h("label", { class: "field" }, series ? "Day of the month" : "Date", when),
-      series
-        ? h("p", null, "\u21bb Repeats every month. Editing from " + monthName(occ.ym) + ".")
-        : h("label", { class: "repeat" }, repeat, "Repeats every month on this date"),
-      error,
+      series && h("p", null, "\u21bb Repeats every month. Editing from " + monthName(occ.ym) + "."),
       h("div", { class: "actions" },
+        error,
         occ && button("Delete", remove, "danger"),
         button("Cancel", closeSheet),
         h("button", { type: "submit", class: "primary" }, "Save")));
@@ -716,7 +719,9 @@ dialog h2{margin:0 0 10px}
       }
     }
     download(text, filename);
-    markBackedUp();
+    if (!isIOS) return markBackedUp();
+    ask("Did the backup file save?", "This phone could not use the share sheet. Check that the file is in Files before you say yes.",
+      [["Yes, it saved", () => { closeSheet(); markBackedUp(); }, "primary"]]);
   }
   /* Replaces everything, including unreadable data once a copy of it is safe. */
   function replaceAll(next) {
@@ -790,12 +795,13 @@ dialog h2{margin:0 0 10px}
 
   /* Swipe the calendar sideways to change month; up and down still scrolls. */
   let swipe = null;
+  const zoomed = () => !!window.visualViewport && window.visualViewport.scale > 1.01;
   $("calendar").addEventListener("touchstart", (ev) => {
     swipe = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
   }, { passive: true });
   $("calendar").addEventListener("touchcancel", () => { swipe = null; });
   $("calendar").addEventListener("touchend", (ev) => {
-    if (!swipe || ev.touches.length) return;
+    if (!swipe || ev.touches.length || zoomed()) return;
     const dx = ev.changedTouches[0].clientX - swipe.x, dy = ev.changedTouches[0].clientY - swipe.y;
     swipe = null;
     if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
@@ -817,6 +823,7 @@ dialog h2{margin:0 0 10px}
   if (vv) {
     vv.addEventListener("resize", fitSheet);
     vv.addEventListener("scroll", fitSheet);
+    vv.addEventListener("resize", () => $("calendar").classList.toggle("zoomed", zoomed()));
     fitSheet();
   }
 

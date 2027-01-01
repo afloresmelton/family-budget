@@ -1316,7 +1316,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
       now && h("small", null, (date === today ? "Expected today, " : "Expected on the starting date, ") + longDate(date))));
     if (now) out.push(h("div", { class: "totals" }, box("Checking", now.checking), box("Savings", now.savings)),
       assumed && h("small", null, assumed));
-    else out.push(h("p", null, "Cash flow is worked out for 10 years after its starting date. Update the balance, then remove the oldest ones under \"Buffer & spending\"."));
+    else out.push(h("p", null, "Cash flow is worked out for 10 years after its starting date."));
     const month = L.cashMonth(days, shown);
     if (month) out.push(
       h("p", null, "Lowest checking: ",
@@ -1327,7 +1327,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     else if (now || shown <= lastYm) out.push(h("p", null, shown < first.slice(0, 7)
       ? "No balance for " + monthName(shown) + ". Cash flow starts on " + longDate(first) + "."
       : "No balance for " + monthName(shown) + ". Cash flow is worked out up to " + monthName(lastYm) + "."));
-    out.push(h("div", { class: "btns" }, keyed(button("Update balance", openBalance), "cash"), keyed(button("Buffer & spending", openCashNumbers), "cash-numbers")));
+    out.push(h("div", { class: "btns" }, keyed(button("Starting balance", openBalance), "cash"), keyed(button("Buffer & spending", openCashNumbers), "cash-numbers")));
     return out.filter(Boolean);
   }
   function cashDayLines(date) {
@@ -1394,63 +1394,48 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     return h("form", { onsubmit: submit, oninput: () => { error.hidden = true; }, noValidate: true }, h("h2", { tabIndex: -1 }, title), ...kids,
       h("div", { class: "actions" }, error, button("Cancel", closeSheet), h("button", { type: "submit", class: "primary" }, "Save")));
   }
-  const dateInput = (value, min, max) => h("input", { type: "date", name: "date", value, min, max: max || "2200-12-31" });
   const bufferField = (cents) => moneyField("Buffer to keep in checking ($)", "buffer", { cents });
   const dailyField = (cents) => moneyField("Daily spending (gas, food), $ a day", "daily", { cents });
-  const AFTER = "Enter what the accounts hold after that day's pay and bills.";
+  /* The one balance that is typed: the evening before the year this budget starts. */
+  const START = "2026-12-31";
+  const AFTER = "Enter what the accounts held on December 31, 2026, after that day's pay and bills.";
 
   function openCashSetup() {
-    const when = dateInput(L.dateInMonth(L.addMonths(L.localDate(new Date()).slice(0, 7), -1), 31), "1900-01-01");
     const checking = moneyField("Checking ($)", "checking", { required: true, belowZero: true }), savings = moneyField("Savings ($)", "savings");
     const buffer = bufferField(null), daily = dailyField(null);
     show(cashForm("Set up cash flow", (fail) => {
-      if (!L.parseDate(when.value)) return fail("Please pick a date.", when);
       const values = [];
       for (const f of [checking, savings, buffer, daily]) {
         const cents = f.read(fail);
         if (cents === null) return null;
         values.push(cents);
       }
-      const made = L.makeCash(values[2], values[3], [{ date: when.value, checking: values[0], savings: values[1] }]);
+      const made = L.makeCash(values[2], values[3], [{ date: START, checking: values[0], savings: values[1] }]);
       return (now) => { if (now) throw new Error("missing"); return made; };
     },
-      h("label", { class: "field" }, "Starting date", when),
-      h("p", { class: "hint" }, AFTER + " The forecast starts the next day."),
+      h("p", { class: "hint" }, AFTER + " The forecast starts January 1."),
       checking.node, savings.node, buffer.node, daily.node,
       h("p", { class: "hint" }, "Savings, buffer and daily spending can stay blank. Blank means 0.")));
     checking.input.focus();
   }
 
+  /* Saving leaves only the December 31 balance, including over any entered for another day before this rule. */
   function openBalance() {
-    const first = cash.balances[0].date, today = L.localDate(new Date());
-    const end = L.dateInMonth(L.cashLastYm(cash), 31), latest = end < today ? today : end;
-    const when = dateInput(today < first ? first : today, first, latest);
-    const checking = moneyField("Checking ($)", "checking", { required: true, belowZero: true }), savings = moneyField("Savings ($)", "savings");
-    const note = h("p", { class: "hint", role: "status" });
-    const typedIn = new Set();
-    function fill() {
-      const date = when.value;
-      if (!cash || !L.parseDate(date) || date < first) { note.textContent = ""; return; }
-      const typed = cash.balances.find((b) => b.date === date), value = typed || forecast(date.slice(0, 7))[date];
-      note.textContent = typed ? "This replaces the balance you entered for " + longDate(date) + "." : value && typedIn.size < 2
-        ? "Amounts you have not typed are the expected ones. Change them to what the accounts really hold. " + assumedText(date) : "";
-      if (!typedIn.has(checking)) checking.fill(value ? value.checking : null);
-      if (!typedIn.has(savings)) savings.fill(value ? value.savings : null);
-    }
-    for (const type of ["input", "change"]) when.addEventListener(type, fill);
-    for (const f of [checking, savings]) f.input.addEventListener("input", () => { typedIn.add(f); });
-    fill();
-    show(cashForm("Update balance", (fail) => {
-      const date = when.value;
-      if (!L.parseDate(date)) return fail("Please pick a date.", when);
-      if (date < first) return fail("Please pick " + longDate(first) + " (the starting date) or later.", when);
-      if (date > latest) return fail("Please pick " + longDate(latest) + " or earlier.", when);
+    const typed = cash.balances.find((b) => b.date === START);
+    const checking = moneyField("Checking ($)", "checking", { cents: typed ? typed.checking : null, required: true, belowZero: true });
+    const savings = moneyField("Savings ($)", "savings", { cents: typed ? typed.savings : null });
+    const others = cash.balances.filter((b) => b.date !== START).map((b) => longDate(b.date));
+    show(cashForm("Starting balance", (fail) => {
       const c = checking.read(fail);
       if (c === null) return null;
       const s = savings.read(fail);
-      return s === null ? null : (now) => L.setBalance(now, { date, checking: c, savings: s });
+      return s === null ? null : (now) => {
+        if (!now) throw new Error("missing");
+        return L.makeCash(now.buffer, now.daily, [{ date: START, checking: c, savings: s }]);
+      };
     },
-      h("label", { class: "field" }, "Date", when), h("p", { class: "hint" }, AFTER), checking.node, savings.node, note));
+      h("p", { class: "hint" }, AFTER), checking.node, savings.node,
+      others.length ? h("p", { class: "hint" }, "Saving also removes the balance entered for " + others.join("; ") + ".") : null));
     checking.input.focus();
     checking.input.select();
   }

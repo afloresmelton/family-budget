@@ -448,8 +448,8 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   /* { "YYYY-MM-DD": { checking, savings } } from the first balance to the end of month lastYm, at most 10 years.
      A day of a savings move also has move (to savings, or from savings if negative) and short (what is still missing in
      checking for the time it looks at); its checking and savings are after that move. The move of a month end looks at
-     the next month, a weekly one at the next 31 days. */
-  const LOOK_DAYS = 31;
+     the next month, a weekly one only at the 7 days up to the next move. */
+  const LOOK_DAYS = 7;
   function cashForecast(entries, cash, lastYm) {
     const first = cash.balances[0].date, typed = new Map(cash.balances.map((b) => [b.date, b])), days = {};
     const stop = lastYm < cashLastYm(cash) ? lastYm : cashLastYm(cash);
@@ -1316,9 +1316,9 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   /* Missing more than the buffer means the bills are not covered; up to the buffer, only the buffer gets used. */
   const tooShort = (day) => day.short > cash.buffer;
   function moveText(date, day) {
-    /* Month end looks at the next calendar month, a weekly move at the next 31 days. */
+    /* Month end looks at the next calendar month, a weekly move at the coming week. */
     return (day.move === 0 ? "Nothing to move" : "Move " + L.formatMoney(Math.abs(day.move)) + (day.move > 0 ? " to savings" : " from savings")) +
-      (day.short > 0 ? ", still short " + L.formatMoney(day.short) + (tooShort(day) ? "" : " of your buffer") + " for " + (weeklyMoves() ? "the next month" : nextMonth(date)) : "") + ".";
+      (day.short > 0 ? ", still short " + L.formatMoney(day.short) + (tooShort(day) ? "" : " of your buffer") + " for " + (weeklyMoves() ? "the coming week" : nextMonth(date)) : "") + ".";
   }
   function assumedText(date) {
     const moves = L.movesBehind(cash, forecast(date.slice(0, 7)), date), last = moves[moves.length - 1];
@@ -1446,7 +1446,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     function tell(ev) {
       const on = read();
       dayField.hidden = on === null;
-      hint.textContent = (on === null ? "At the end of each month" : "Every " + L.WEEKDAYS[on]) + ", checking keeps what the next month needs plus the buffer.";
+      hint.textContent = (on === null ? "At the end of each month" : "Every " + L.WEEKDAYS[on]) + (on === null ? ", checking keeps what the next month needs plus the buffer." : ", checking keeps only what the coming week needs plus the buffer. The rest goes to savings.");
       if (ev && on !== null) hint.scrollIntoView({ block: "nearest" }); /* the weekday and this text below it may have just appeared */
     }
     tell();

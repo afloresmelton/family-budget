@@ -50,4 +50,4 @@
       ev.respondWith((async () => (await (await caches.open(CACHE)).match(bare)) || fetch(req))());
     }
   });
-})("family-budget-", "family-budget-320dde5a11ec", ["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"], 3000);
+})("family-budget-", "family-budget-a23a77e8d748", ["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"], 3000);

@@ -81,6 +81,9 @@ header h1{flex:1;margin:0;text-align:center;font-size:1.2rem}
 .chip{display:block;border-radius:4px;font-size:.65rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:center;background:var(--bill-bg);color:var(--bill)}
 .chip.income{background:var(--inc-bg);color:var(--inc)}
 .chip.paid{opacity:.95}
+/* Daily spending on the calendar: the same pink in every theme */
+.chip.spend{background:#f9dbe8;color:#8a1c52}
+#moveKey .spend i{background:#f9dbe8;border:1px solid #8a1c52}
 .chip .nm{display:none}
 .more{font-size:.65rem;color:var(--soft);text-align:center}
 .bal{margin-top:auto;font-size:.65rem;line-height:1.4;text-align:center;white-space:nowrap;overflow:hidden;color:var(--soft)}
@@ -249,7 +252,7 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
   <p class="owed" id="owed"></p>
   <section class="cash" id="cash" aria-label="Cash flow" hidden></section>
   <div class="grid" id="calendar"></div>
-  <div class="legend" id="moveKey" hidden><span class="to-save"><i></i>&rarr; Move to savings</span><span class="from-save"><i></i>&larr; Take from savings</span></div>
+  <div class="legend" id="moveKey" hidden><span class="to-save"><i></i>&rarr; Move to savings</span><span class="from-save"><i></i>&larr; Take from savings</span><span class="spend" id="spendKey" hidden><i></i>Daily spending</span></div>
   <div class="legend" id="legend" hidden><span><i class="mark income"></i>Income day</span><span><i class="mark bill"></i>Bill day</span></div>
   <div id="year" hidden></div>
   <h2 id="listTitle">This month</h2>
@@ -997,10 +1000,13 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
     for (let d = 1; d <= L.daysInMonth(y, m); d++) {
       const date = L.dateInMonth(shown, d), items = live.filter((o) => o.day === d);
       const max = items.length > 3 ? 2 : 3, cashDay = days[date];
+      /* Days the forecast takes daily spending from: all with a balance except a typed one. */
+      const spend = cashDay && !cash.balances.some((b) => b.date === date) ? cash.daily : 0;
       const move = (cashDay && cashDay.move) || 0, moveClass = move > 0 ? " to-save" : move < 0 ? " from-save" : "";
       cells.push(h("button", {
         type: "button", class: "day" + (date === today ? " today" : "") + moveClass, onclick: () => openDay(date),
         "aria-label": longDate(date) + (date === today ? ", today" : "") + ", " + items.length + " items" +
+          (spend ? ", daily spending " + L.formatMoney(spend) : "") +
           (cashDay ? ", expected checking " + L.formatMoney(cashDay.checking) : "") +
           (move ? ", move " + L.formatMoney(Math.abs(move)) + (move > 0 ? " to savings" : " from savings") : ""),
       },
@@ -1008,11 +1014,13 @@ header h1{display:flex;align-items:center;justify-content:center;gap:5px;min-wid
         ...items.slice(0, max).map((o) => h("span", { class: "chip " + o.type + (o.paid ? " paid" : "") },
           (o.paid ? "\u2713" : o.type === "income" ? "+" : ""), L.shortMoney(o.cents), h("span", { class: "nm" }, " " + o.name))),
         items.length > max && h("span", { class: "more" }, "+" + (items.length - max)),
+        spend > 0 && h("span", { class: "chip spend" }, L.shortMoney(spend), h("span", { class: "nm" }, " Daily")),
         move !== 0 && h("span", { class: "move" }, (move > 0 ? "\u2192" : "\u2190") + L.shortMoney(Math.abs(move))),
         cashDay && h("span", { class: "bal" + (cashDay.checking < 0 ? " neg" : "") }, L.shortBalance(cashDay.checking))));
     }
     $("calendar").replaceChildren(...cells);
     $("moveKey").hidden = yearly || locked !== null || !cash;
+    $("spendKey").hidden = !(cash && cash.daily > 0);
 
     const focused = document.activeElement && document.activeElement.dataset.key;
     $("cash").replaceChildren(...(locked !== null ? [] : cash ? cashCard(days, today) : cashOffer()));
